@@ -8,7 +8,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Read-only modul pro zobrazení stavu IPTV předplatného (sledovanitv.cz) u členů.
+ * Modul IPTV předplatného (sledovanitv.cz) u členů: denní čtení stavu a pro
+ * řádné členy (typ 90) založení účtu, aktivace a deaktivace základní služby.
  *
  * API: GET https://api.sledovanitv.cz/partner/api/get-users?partner=<x>&password=<y>
  * Vrací JSON {"status":1, "users": [{ id, partnerid, fullName, login, email,
@@ -24,6 +25,8 @@ class SledovaniTvService
 {
     private const API_BASE   = 'https://api.sledovanitv.cz/partner/api/get-users';
     private const API_MODIFY = 'https://api.sledovanitv.cz/partner/api/modify-user';
+    /** Partnerské API dle https://sledovanitv.cz/partner/api/_/apidoc (Basic auth). */
+    private const API_PARTNER = 'https://sledovanitv.cz/partner/api/';
 
     public function isEnabled(): bool
     {
@@ -89,6 +92,85 @@ class SledovaniTvService
                 : substr((string) $response->body(), 0, 300);
             throw new \RuntimeException('SledovaniTV modify-user neúspěch: ' . $errMsg);
         }
+    }
+
+    /** Účet člena (partnerid = members.id), null když na sledovanitv.cz žádný není. */
+    public function findUser(int $memberId): ?array
+    {
+        $response = $this->partner()->get(self::API_PARTNER . 'get-user', ['partnerid' => $memberId]);
+        $data = $response->json();
+        if (is_array($data) && ($data['status'] ?? 0) === 1) {
+            $user = $data['user'] ?? $data;
+            return is_array($user) ? $user : null;
+        }
+        $error = is_array($data) ? (string) ($data['error'] ?? '') : '';
+        if (preg_match('/not.?found|unknown/i', $error)) {
+            return null;
+        }
+        throw new \RuntimeException('SledovaniTV get-user: ' . ($error !== '' ? $error : "HTTP {$response->status()}"));
+    }
+
+    /**
+     * Založí účet s partnerid = členem. Heslo se předává jen API, nikde se neukládá.
+     *
+     * @param array{email:string, login:string, password:string, fullName?:string} $account
+     */
+    public function registerUser(int $memberId, array $account): void
+    {
+        $this->call('register-user', [
+            'partnerid'    => $memberId,
+            'email'        => $account['email'],
+            'login'        => $account['login'],
+            'userPassword' => $account['password'],
+            'fullName'     => $account['fullName'] ?? '',
+        ], post: true);
+    }
+
+    /** Aktivuje základní službu hned a bez data do — na dobu neurčitou. */
+    public function activateUser(int $memberId): void
+    {
+        $this->call('activate-user', ['partnerid' => $memberId]);
+    }
+
+    /** Deaktivuje základní službu i všechny rozšiřující služby. */
+    public function deactivateUser(int $memberId): void
+    {
+        $this->call('deactivate-user', ['partnerid' => $memberId, 'all' => 1]);
+    }
+
+    /** Přenese aktuální stav účtu do members.tv_* (stejné pravidlo jako denní sync). */
+    public function refreshMember(int $memberId): void
+    {
+        $activation = $this->findUser($memberId)['partnerActivation'] ?? null;
+        DB::table('members')->where('id', $memberId)->update([
+            'tv_active'      => $activation && $activation >= date('Y-m-d') ? 1 : 0,
+            'tv_valid_until' => $activation ?: null,
+            'tv_synced_at'   => date('Y-m-d H:i:s'),
+        ]);
+    }
+
+    private function partner(): \Illuminate\Http\Client\PendingRequest
+    {
+        $partner  = (string) Setting::get('sledovanitv_partner', '');
+        $password = (string) Setting::get('sledovanitv_password', '');
+        if ($partner === '' || $password === '') {
+            throw new \RuntimeException('SledovaniTV: chybí partner / password v Nastavení.');
+        }
+
+        return Http::timeout(30)->withBasicAuth($partner, $password)->acceptJson();
+    }
+
+    private function call(string $fn, array $params, bool $post = false): array
+    {
+        $request  = $this->partner();
+        $response = $post ? $request->asForm()->post(self::API_PARTNER . $fn, $params) : $request->get(self::API_PARTNER . $fn, $params);
+        $data = $response->json();
+        if (!is_array($data) || ($data['status'] ?? 0) !== 1) {
+            $error = is_array($data) ? (string) ($data['error'] ?? $data['message'] ?? '') : '';
+            throw new \RuntimeException("SledovaniTV {$fn}: " . ($error !== '' ? $error : "HTTP {$response->status()}"));
+        }
+
+        return $data;
     }
 
     /**

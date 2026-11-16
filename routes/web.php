@@ -657,6 +657,11 @@ Route::middleware('auth')->group(function () {
     Route::put('member-whitelists/{id}',                         [MemberWhitelistController::class, 'update'])->name('member_whitelists.update');
     Route::delete('member-whitelists/{id}',                      [MemberWhitelistController::class, 'destroy'])->name('member_whitelists.destroy');
 
+    // SledovaniTV pro řádné členy (typ 90) — aktivace zdarma na dobu neurčitou
+    Route::get('members/{id}/sledovanitv/activate',              [\App\Http\Controllers\MemberSledovaniTvController::class, 'activateForm'])->name('members.sledovanitv.activate');
+    Route::post('members/{id}/sledovanitv/activate',             [\App\Http\Controllers\MemberSledovaniTvController::class, 'activate'])->name('members.sledovanitv.activate.store');
+    Route::post('members/{id}/sledovanitv/deactivate',           [\App\Http\Controllers\MemberSledovaniTvController::class, 'deactivate'])->name('members.sledovanitv.deactivate');
+
     // Přístup člena do vnitřní sítě (výjimky z izolace klientů)
     Route::post('members/{memberId}/lan-access',                 [MemberLanAccessController::class, 'store'])->name('member_lan_access.store');
     Route::delete('member-lan-access/{id}',                      [MemberLanAccessController::class, 'destroy'])->name('member_lan_access.destroy');

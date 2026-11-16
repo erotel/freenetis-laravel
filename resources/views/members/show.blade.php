@@ -359,12 +359,24 @@
                 @elseif($member->tv_active)
                     <span style="color:#27ae60">📺 Aktivní</span>
                     @if($member->tv_valid_until)
-                        <span style="color:#888;font-size:14px">do {{ $member->tv_valid_until }}</span>
+                        <span style="color:#888;font-size:14px">{{ str_starts_with((string) $member->tv_valid_until, '9999') ? 'na dobu neurčitou' : 'do ' . $member->tv_valid_until }}</span>
                     @endif
                 @else
                     <span style="color:#c0392b">📺 Neaktivní</span>
                     @if($member->tv_valid_until)
                         <span style="color:#888;font-size:14px">(vypršelo {{ $member->tv_valid_until }})</span>
+                    @endif
+                @endif
+            
+                @if(($canEdit ?? false) && (int) $member->type === \App\Helpers\MemberType::REGULAR)
+                    @if($member->tv_active)
+                    <form method="POST" action="{{ route('members.sledovanitv.deactivate', $member->id) }}" style="display:inline"
+                          onsubmit="return confirm('Deaktivovat SledovaniTV včetně rozšiřujících služeb?')">
+                        @csrf
+                        <button type="submit" class="m-btn" style="margin-left:8px">Deaktivovat</button>
+                    </form>
+                    @else
+                    <a class="m-btn" style="margin-left:8px" href="{{ route('members.sledovanitv.activate', $member->id) }}">Aktivovat</a>
                     @endif
                 @endif
             </span>
