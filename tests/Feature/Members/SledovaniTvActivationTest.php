@@ -125,6 +125,24 @@ class SledovaniTvActivationTest extends DatabaseTestCase
         $this->assertStringContainsString('novy@example.invalid', (string) $audit->new_values);
     }
 
+    public function test_hned_po_aktivaci_staci_bezici_zakladni_sluzba(): void
+    {
+        $basic = fn (string $from, ?string $to) => ['status' => 1, 'user' => ['partnerid' => (string) $this->memberId, 'partnerActivation' => null,
+            'activeBasicServices' => [['type' => 'deviceGroup', 'from' => '2020-01-01', 'to' => null], ['type' => 'bundle', 'from' => $from, 'to' => $to]]]];
+        $svc = app(\App\Domains\Members\SledovaniTv\SledovaniTvService::class);
+
+        Http::fake(['*' => Http::sequence()->push($basic(date('Y-m-d'), null))
+            ->push($basic(date('Y-m-d', strtotime('+1 day')), null))->push($basic('2020-01-01', '2020-12-31'))]);
+        $svc->refreshMember($this->memberId);
+        $this->assertSame(1, (int) DB::table('members')->where('id', $this->memberId)->value('tv_active'));
+        $this->assertNull(DB::table('members')->where('id', $this->memberId)->value('tv_valid_until'));
+
+        foreach ([[date('Y-m-d', strtotime('+1 day')), null], ['2020-01-01', '2020-12-31']] as [$from, $to]) {
+            $svc->refreshMember($this->memberId);
+            $this->assertSame(0, (int) DB::table('members')->where('id', $this->memberId)->value('tv_active'), "bundle {$from}–{$to}");
+        }
+    }
+
     public function test_existujici_ucet_se_jen_aktivuje(): void
     {
         $this->fakeApi(true, '2026-12-31');

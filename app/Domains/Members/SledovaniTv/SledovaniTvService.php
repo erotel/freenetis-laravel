@@ -138,12 +138,20 @@ class SledovaniTvService
         $this->call('deactivate-user', ['partnerid' => $memberId, 'all' => 1]);
     }
 
-    /** Přenese aktuální stav účtu do members.tv_* (stejné pravidlo jako denní sync). */
+    /**
+     * Přenese aktuální stav účtu do members.tv_* (stejné pravidlo jako denní sync).
+     * Hned po aktivaci sledovanitv.cz ještě nemá rozepsané období (partnerActivation
+     * je null) — za aktivní se proto bere i běžící základní služba.
+     */
     public function refreshMember(int $memberId): void
     {
-        $activation = $this->findUser($memberId)['partnerActivation'] ?? null;
+        $user       = $this->findUser($memberId) ?? [];
+        $activation = $user['partnerActivation'] ?? null;
+        $today      = date('Y-m-d');
+        $basic      = collect($user['activeBasicServices'] ?? [])
+            ->contains(fn ($s) => ($s['type'] ?? '') === 'bundle' && ($s['from'] ?? '9999') <= $today && (($s['to'] ?? null) === null || $s['to'] >= $today));
         DB::table('members')->where('id', $memberId)->update([
-            'tv_active'      => $activation && $activation >= date('Y-m-d') ? 1 : 0,
+            'tv_active'      => ($activation && $activation >= $today) || $basic ? 1 : 0,
             'tv_valid_until' => $activation ?: null,
             'tv_synced_at'   => date('Y-m-d H:i:s'),
         ]);
