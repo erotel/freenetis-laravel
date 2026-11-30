@@ -65,6 +65,20 @@
             </select>
         </div>
         <div>
+            <div class="m-form-label">Rychlost</div>
+            @php
+                $speeds = $members->whereNotNull('speed_class_id')->pluck('speed_class_name', 'speed_class_id')->sort(SORT_NATURAL);
+                $speedCounts = $members->countBy(fn ($m) => $m->speed_class_id ?? 'none');
+            @endphp
+            <select class="m-form-select" id="filter-speed" style="width:190px">
+                <option value="">Všechny</option>
+                @foreach($speeds as $sid => $sname)
+                <option value="{{ $sid }}">{{ $sname }} ({{ $speedCounts[$sid] ?? 0 }})</option>
+                @endforeach
+                <option value="none">Bez rychlosti ({{ $speedCounts['none'] ?? 0 }})</option>
+            </select>
+        </div>
+        <div>
             <div class="m-form-label">Kredit</div>
             <select class="m-form-select" id="filter-balance" style="width:170px">
                 <option value="">Vše</option>
@@ -149,6 +163,7 @@
         <tr>
             <th style="text-align:left">Jméno</th>
             <th>Typ</th>
+            <th style="white-space:nowrap">Rychlost</th>
             <th>Stav (kredit)</th>
             <th>Přerušení</th>
             <th style="white-space:nowrap">Whitelist</th>
@@ -181,6 +196,7 @@
     <tr class="fn-row {{ $anyOff ? 'fn-row-notifoff' : '' }}"
         data-member-id="{{ $m->id }}"
         data-type="{{ $m->type }}"
+        data-speed="{{ $m->speed_class_id ?? 'none' }}"
         data-balance-neg="{{ $balanceNeg }}"
         data-whitelisted="{{ $m->whitelisted ? 1 : 0 }}"
         data-interrupted="{{ $m->interrupted ? 1 : 0 }}"
@@ -194,6 +210,7 @@
             <a class="m-link" href="{{ route('members.show', $m->id) }}">{{ $m->name }}</a>
         </td>
         <td><span class="m-badge {{ $badgeClass }}" style="font-size:13px">{{ $typeLabel }}</span></td>
+        <td style="white-space:nowrap">{!! $m->speed_class_name !== null ? e($m->speed_class_name) : '<span style="color:#aaa">—</span>' !!}</td>
         <td style="font-family:monospace;font-size:14px;text-align:right">
             @if($balance !== null)
                 <span style="color:{{ $balance >= 0 ? '#27ae60' : '#c0392b' }}">
@@ -273,6 +290,7 @@
     var DEACTIVATE = {{ $DEACTIVATE }};
 
     var fType        = document.getElementById('filter-type');
+    var fSpeed       = document.getElementById('filter-speed');
     var fBalance     = document.getElementById('filter-balance');
     var fWhitelist   = document.getElementById('filter-whitelist');
     var fInterrupted = document.getElementById('filter-interrupted');
@@ -282,11 +300,13 @@
 
     function rowMatchesFilter(tr) {
         var t = fType?.value || '';
+        var sp = fSpeed?.value || '';
         var b = fBalance?.value || '';
         var w = fWhitelist?.value || '';
         var i = fInterrupted?.value || '';
         var n = fNotifOff?.value || '';
         if (t !== '' && tr.dataset.type !== t) return false;
+        if (sp !== '' && tr.dataset.speed !== sp) return false;
         if (b === 'neg' && tr.dataset.balanceNeg !== '1') return false;
         if (b === 'pos' && tr.dataset.balanceNeg !== '0') return false;
         if (w !== '' && tr.dataset.whitelisted !== w) return false;
@@ -305,11 +325,11 @@
         if (fCount) fCount.textContent = visible;
     }
 
-    [fType, fBalance, fWhitelist, fInterrupted, fNotifOff].forEach(function (el) {
+    [fType, fSpeed, fBalance, fWhitelist, fInterrupted, fNotifOff].forEach(function (el) {
         el?.addEventListener('change', applyFilterVisibility);
     });
     fClear?.addEventListener('click', function () {
-        [fType, fBalance, fWhitelist, fInterrupted, fNotifOff].forEach(function (el) { if (el) el.value = ''; });
+        [fType, fSpeed, fBalance, fWhitelist, fInterrupted, fNotifOff].forEach(function (el) { if (el) el.value = ''; });
         applyFilterVisibility();
     });
 

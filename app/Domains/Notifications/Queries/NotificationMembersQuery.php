@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 class NotificationMembersQuery
 {
     /**
-     * Členové kromě bývalých, s kreditem, whitelistem k dnešku, přerušením,
+     * Členové kromě bývalých, s rychlostí, kreditem, whitelistem k dnešku, přerušením,
      * aktivním přesměrováním na tuto zprávu a počty e-mailových/telefonních kontaktů.
      */
     public function forMessage(int $messageId): Collection
@@ -20,11 +20,13 @@ class NotificationMembersQuery
         $mid   = $messageId;
 
         return DB::table('members as m')
+            ->leftJoin('speed_classes as sc', 'sc.id', '=', 'm.speed_class_id')
             ->select([
                 'm.id', 'm.name', 'm.type', 'm.locked',
                 'm.notification_by_redirection',
                 'm.notification_by_email',
                 'm.notification_by_sms',
+                'm.speed_class_id', 'sc.name as speed_class_name',
                 DB::raw('(SELECT a.balance FROM accounts a WHERE a.member_id = m.id AND a.account_attribute_id = 221100 LIMIT 1) AS credit_balance'),
                 DB::raw('(SELECT 1 FROM members_whitelists mw WHERE mw.member_id = m.id AND mw.since <= ? AND mw.until >= ? LIMIT 1) AS whitelisted'),
                 DB::raw('(SELECT 1 FROM membership_interrupts mi WHERE mi.member_id = m.id LIMIT 1) AS interrupted'),
