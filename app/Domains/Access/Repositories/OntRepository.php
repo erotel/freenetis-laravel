@@ -46,6 +46,23 @@ class OntRepository
         return Member::whereIn('type', [2, 18])->orderBy('name')->get(['id', 'name']);
     }
 
+    /**
+     * Náhradní ONT ('new') na STEJNÉM OLT a PON portu jako daná (registrovaná)
+     * ONT — kandidáti na výměnu beze změny circuit-id. Viz {@see \App\Domains\Access\Gpon\GponService::replaceOnt}.
+     */
+    public function replacementCandidatesFor(Ont $ont): Collection
+    {
+        if ($ont->port_index === null) {
+            return collect();
+        }
+
+        return Ont::newOnts()
+            ->where('olt_ip', $ont->olt_ip)
+            ->where('port_index', $ont->port_index)
+            ->orderByDesc('created_at')
+            ->get(['id', 'serial', 'gpon_port', 'ont_id', 'port_index', 'created_at']);
+    }
+
     public function setMember(Ont $ont, ?int $memberId): void
     {
         $ont->member_id = $memberId;

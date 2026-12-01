@@ -63,53 +63,8 @@ class GponService
             throw new RuntimeException('Nepodařilo se zjistit port index pro ONT ' . $serial);
         }
 
-        $dum    = $houseNo !== '' ? $houseNo : $userName;
-        $snHex  = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', $serial));
-        $port   = $portIndex;
-        $opt    = $this->snmpOptForOlt($olt, '-M ' . escapeshellarg(base_path('resources/mibs')) . ' -Ir');
-        $SP1    = $servPort + 1;
-        $eOltIp = escapeshellarg($oltIp);
-
-        // Registrace ONT
-        $dat =
-            "hwGponDeviceOntAuthMethod.{$port}.{$ontId} = sn " .
-            "hwGponDeviceOntSn.{$port}.{$ontId} x {$snHex} " .
-            "hwGponDeviceOntManagementMode.{$port}.{$ontId} = omci " .
-            "hwGponDeviceOntEntryStatus.{$port}.{$ontId} = createAndGo " .
-            "hwGponDeviceOntLineProfName.{$port}.{$ontId} = " . escapeshellarg($olt->line_prof) . " " .
-            "hwGponDeviceOntServiceProfName.{$port}.{$ontId} = " . escapeshellarg($olt->service_prof) . " " .
-            "hwGponDeviceOntDespt.{$port}.{$ontId} = " . escapeshellarg($dum);
-
-        $out = shell_exec("snmpset {$opt} -m HUAWEI-XPON-MIB {$eOltIp} {$dat} 2>&1; echo $?");
-        $this->logGpon('/tmp/gpon_register.log', 'ONT REGISTER', "snmpset {$opt} -m HUAWEI-XPON-MIB {$eOltIp} {$dat}", $out);
-        $this->assertNoSnmpError($out, 'Chyba při ONT registraci');
-
-        // Ověření registrace – OLT musí vrátit active(1)
-        $verifyOut = shell_exec("snmpget {$opt} -Oqv -m HUAWEI-XPON-MIB {$eOltIp} hwGponDeviceOntEntryStatus.{$port}.{$ontId} 2>&1");
-        $this->logGpon('/tmp/gpon_register.log', 'ONT VERIFY', "snmpget hwGponDeviceOntEntryStatus.{$port}.{$ontId}", $verifyOut);
-        if ($verifyOut === null || !str_contains(trim($verifyOut), 'active')) {
-            throw new RuntimeException('Registrace ONT se nepodařila ověřit – OLT nevrátil stav active. Výstup: ' . trim((string) $verifyOut));
-        }
-
-        // Service-flow
-        $eTrafficTable = escapeshellarg($olt->traffic_table);
-        $dat1 =
-            "hwExtSrvFlowPara1.{$SP1} = {$olt->getFrame()} " .
-            "hwExtSrvFlowPara2.{$SP1} = {$olt->getSlot()} " .
-            "hwExtSrvFlowPara3.{$SP1} = {$portNum} " .
-            "hwExtSrvFlowPara4.{$SP1} = {$ontId} " .
-            "hwExtSrvFlowPara5.{$SP1} = 1 " .
-            "hwExtSrvFlowParaType.{$SP1} = gpon " .
-            "hwExtSrvFlowVlanid.{$SP1} = {$vlan} " .
-            "hwExtSrvFlowMultiServiceType.{$SP1} = byUserVlan " .
-            "hwExtSrvFlowMultiServiceUserPara.{$SP1} = 1 " .
-            "hwExtSrvFlowRowStatus.{$SP1} = createAndGo " .
-            "hwExtSrvFlowInboundTrafficTableName.{$SP1} = {$eTrafficTable} " .
-            "hwExtSrvFlowOutboundTrafficTableName.{$SP1} = {$eTrafficTable}";
-
-        $out1 = shell_exec("snmpset {$opt} -m HUAWEI-ETHERLIKE-EXT-MIB {$eOltIp} {$dat1} 2>&1; echo $?");
-        $this->logGpon('/tmp/gpon_register.log', 'ONT SERVICE-FLOW', "snmpset {$opt} -m HUAWEI-ETHERLIKE-EXT-MIB {$eOltIp} {$dat1}", $out1);
-        $this->assertNoSnmpError($out1, 'Chyba při vytváření service-flow');
+        $dum = $houseNo !== '' ? $houseNo : $userName;
+        $this->doSnmpRegisterOnt($olt, $oltIp, (int) $portIndex, (int) $portNum, (int) $ontId, (int) $servPort, $serial, $dum, (int) $vlan);
 
         $updateData = [
             'house_no'   => $houseNo,
@@ -196,6 +151,150 @@ class GponService
             throw new RuntimeException('Nepodařilo se zjistit port index pro ONT ' . $serial);
         }
 
+        $this->doSnmpRemoveOnt($olt, $oltIp, (int) $portIndex, (int) $ontId, (int) $servPort);
+
+        $ont->update(['reg_status' => 'removed']);
+    }
+
+    /**
+     * Výměna ONT BEZE ZMĚNY line-id: nový serial se zaregistruje do STEJNÉHO
+     * `ont_id` slotu jako původní (offline) ONT. Protože option82 circuit-id u
+     * GPON = "<OLT> xpon frame/slot/port/ont_id:…" závisí jen na pozici (ne na
+     * sériovém čísle), zůstane circuit-id identický → `line_ids` i Framed-IP
+     * zákazníka se NEMĚNÍ (žádné přeučování, žádný výpadek na pool IP).
+     *
+     * Podmínky: $old registrovaná a OFFLINE (jinak bychom odpojili živého
+     * zákazníka), $new ve stavu 'new' na STEJNÉM OLT i `port_index`. Na konci
+     * přepíše serial na záznamu $old (člen/zařízení/ont_id/service_port/line-id
+     * netknuté) a smaže osiřelý autofind záznam $new.
+     */
+    public function replaceOnt(int $oldId, int $newId): void
+    {
+        $old = Ont::findOrFail($oldId);
+        $new = Ont::findOrFail($newId);
+
+        if ($old->reg_status !== 'registered') {
+            throw new RuntimeException('Vyměnit lze jen registrovanou ONT.');
+        }
+        if ($new->reg_status !== 'new') {
+            throw new RuntimeException('Náhradní ONT musí být ve stavu Nová.');
+        }
+        if ($old->id === $new->id) {
+            throw new RuntimeException('Náhradní ONT je stejná jako původní.');
+        }
+
+        $oltIp = $old->olt_ip ?? Setting::get('gpon_olt_ip', '10.133.67.99');
+        if (($new->olt_ip ?? $oltIp) !== $oltIp) {
+            throw new RuntimeException('Náhradní ONT je na jiném OLT než původní.');
+        }
+
+        // Port index + OLT config až tady (ať levné guardy nevolají SNMP/konfiguraci).
+        $olt       = null;
+        $portIndex = $old->port_index;
+        if ($portIndex === null) {
+            $olt       = $this->getOltConfig($oltIp);
+            $portIndex = $this->getPortIndexForSerialOnOlt($old->serial, $olt);
+        }
+        if (!$portIndex) {
+            throw new RuntimeException('Nepodařilo se zjistit port index původní ONT.');
+        }
+        // Stejný PON port je podmínka zachování circuit-id (…xpon frame/slot/port/ont_id…).
+        if ((int) $new->port_index !== (int) $portIndex) {
+            throw new RuntimeException('Náhradní ONT je na jiném PON portu — circuit-id by se změnilo, výměnu beze změny line-id nelze provést.');
+        }
+
+        $olt ??= $this->getOltConfig($oltIp);
+
+        // Pojistka: původní ONT musí být offline (fyzicky odpojená).
+        $details = $this->getOntDetails($old);
+        if (!empty($details['online'])) {
+            throw new RuntimeException('Původní ONT je stále online — nejdřív ji fyzicky odpojte.');
+        }
+
+        $portNum   = (int) $old->port_num;
+        $ontId     = (int) $old->ont_id;
+        $servPort  = (int) $old->service_port;
+        $vlan      = (int) $olt->getVlan($portNum);
+        $newSerial = $new->serial;
+        $label     = ($old->house_no ?? '') !== '' ? (string) $old->house_no : (string) ($old->user_name ?? '');
+
+        // 1) uvolni ont_id slot na OLT (stará ONT je offline)
+        $this->doSnmpRemoveOnt($olt, $oltIp, (int) $portIndex, $ontId, $servPort);
+        // 2) zaregistruj nový serial do TÉHOŽ slotu → circuit-id beze změny
+        $this->doSnmpRegisterOnt($olt, $oltIp, (int) $portIndex, $portNum, $ontId, $servPort, $newSerial, $label, $vlan);
+
+        // 3) zahoď osiřelý autofind záznam nové ONT (měl vlastní ont_id; na OLT už je na slotu původní)
+        $new->delete();
+        // 4) přepiš serial na PŮVODNÍM záznamu — ont_id/service_port/člen/zařízení/line-id netknuté
+        $old->update([
+            'serial'     => $newSerial,
+            'reg_status' => 'registered',
+            'port_index' => (int) $portIndex,
+            'vlan'       => $vlan,
+        ]);
+    }
+
+    /**
+     * SNMP registrace ONT do daného slotu (port_index + ont_id) na OLT:
+     * createAndGo + ověření active + service-flow. Jeden zdroj pravdy pro
+     * {@see registerOntById} i {@see replaceOnt}.
+     */
+    private function doSnmpRegisterOnt(GponOlt $olt, string $oltIp, int $portIndex, int $portNum, int $ontId, int $servPort, string $serial, string $label, int $vlan): void
+    {
+        $snHex  = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', $serial));
+        $port   = $portIndex;
+        $opt    = $this->snmpOptForOlt($olt, '-M ' . escapeshellarg(base_path('resources/mibs')) . ' -Ir');
+        $SP1    = $servPort + 1;
+        $eOltIp = escapeshellarg($oltIp);
+
+        // Registrace ONT
+        $dat =
+            "hwGponDeviceOntAuthMethod.{$port}.{$ontId} = sn " .
+            "hwGponDeviceOntSn.{$port}.{$ontId} x {$snHex} " .
+            "hwGponDeviceOntManagementMode.{$port}.{$ontId} = omci " .
+            "hwGponDeviceOntEntryStatus.{$port}.{$ontId} = createAndGo " .
+            "hwGponDeviceOntLineProfName.{$port}.{$ontId} = " . escapeshellarg($olt->line_prof) . " " .
+            "hwGponDeviceOntServiceProfName.{$port}.{$ontId} = " . escapeshellarg($olt->service_prof) . " " .
+            "hwGponDeviceOntDespt.{$port}.{$ontId} = " . escapeshellarg($label);
+
+        $out = shell_exec("snmpset {$opt} -m HUAWEI-XPON-MIB {$eOltIp} {$dat} 2>&1; echo $?");
+        $this->logGpon('/tmp/gpon_register.log', 'ONT REGISTER', "snmpset {$opt} -m HUAWEI-XPON-MIB {$eOltIp} {$dat}", $out);
+        $this->assertNoSnmpError($out, 'Chyba při ONT registraci');
+
+        // Ověření registrace – OLT musí vrátit active(1)
+        $verifyOut = shell_exec("snmpget {$opt} -Oqv -m HUAWEI-XPON-MIB {$eOltIp} hwGponDeviceOntEntryStatus.{$port}.{$ontId} 2>&1");
+        $this->logGpon('/tmp/gpon_register.log', 'ONT VERIFY', "snmpget hwGponDeviceOntEntryStatus.{$port}.{$ontId}", $verifyOut);
+        if ($verifyOut === null || !str_contains(trim($verifyOut), 'active')) {
+            throw new RuntimeException('Registrace ONT se nepodařila ověřit – OLT nevrátil stav active. Výstup: ' . trim((string) $verifyOut));
+        }
+
+        // Service-flow
+        $eTrafficTable = escapeshellarg($olt->traffic_table);
+        $dat1 =
+            "hwExtSrvFlowPara1.{$SP1} = {$olt->getFrame()} " .
+            "hwExtSrvFlowPara2.{$SP1} = {$olt->getSlot()} " .
+            "hwExtSrvFlowPara3.{$SP1} = {$portNum} " .
+            "hwExtSrvFlowPara4.{$SP1} = {$ontId} " .
+            "hwExtSrvFlowPara5.{$SP1} = 1 " .
+            "hwExtSrvFlowParaType.{$SP1} = gpon " .
+            "hwExtSrvFlowVlanid.{$SP1} = {$vlan} " .
+            "hwExtSrvFlowMultiServiceType.{$SP1} = byUserVlan " .
+            "hwExtSrvFlowMultiServiceUserPara.{$SP1} = 1 " .
+            "hwExtSrvFlowRowStatus.{$SP1} = createAndGo " .
+            "hwExtSrvFlowInboundTrafficTableName.{$SP1} = {$eTrafficTable} " .
+            "hwExtSrvFlowOutboundTrafficTableName.{$SP1} = {$eTrafficTable}";
+
+        $out1 = shell_exec("snmpset {$opt} -m HUAWEI-ETHERLIKE-EXT-MIB {$eOltIp} {$dat1} 2>&1; echo $?");
+        $this->logGpon('/tmp/gpon_register.log', 'ONT SERVICE-FLOW', "snmpset {$opt} -m HUAWEI-ETHERLIKE-EXT-MIB {$eOltIp} {$dat1}", $out1);
+        $this->assertNoSnmpError($out1, 'Chyba při vytváření service-flow');
+    }
+
+    /**
+     * SNMP odebrání ONT z OLT (service-flow + ONT entry destroy). Jeden zdroj
+     * pravdy pro {@see removeOntById} i {@see replaceOnt}.
+     */
+    private function doSnmpRemoveOnt(GponOlt $olt, string $oltIp, int $portIndex, int $ontId, int $servPort): void
+    {
         $port   = $portIndex;
         $SP1    = $servPort + 1;
         $opt    = $this->snmpOptForOlt($olt, '-M ' . escapeshellarg(base_path('resources/mibs')) . ' -Ir');
@@ -210,8 +309,6 @@ class GponService
         $out = shell_exec("snmpset {$opt} -m HUAWEI-XPON-MIB {$eOltIp} {$dat} 2>&1; echo $?");
         $this->logGpon('/tmp/gpon_remove.log', 'ONT REMOVE', "snmpset {$opt} -m HUAWEI-XPON-MIB {$eOltIp} {$dat}", $out);
         $this->assertNoSnmpError($out, 'Chyba při mazání ONT');
-
-        $ont->update(['reg_status' => 'removed']);
     }
 
     /**

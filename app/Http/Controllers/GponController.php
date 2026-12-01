@@ -34,6 +34,8 @@ class GponController extends Controller
         abort_unless($this->can('view_all'), 403);
         $ont     = $this->onts->findWithRelationsOrFail($id);
         $details = null;
+        $canReplace            = false;
+        $replacementCandidates = collect();
 
         if ($ont->reg_status === 'registered') {
             try {
@@ -41,11 +43,17 @@ class GponController extends Controller
             } catch (\Exception $e) {
                 $details = null;
             }
+            // Výměna ONT: původní musí být offline a na stejném PON portu musí
+            // být detekovaná nová ONT (náhrada do téhož slotu → circuit-id beze změny).
+            if ($details !== null && empty($details['online'])) {
+                $replacementCandidates = $this->onts->replacementCandidatesFor($ont);
+                $canReplace            = $replacementCandidates->isNotEmpty();
+            }
         }
 
         $customers = $this->onts->customers();
 
-        return view('gpon.show', compact('ont', 'details', 'customers'));
+        return view('gpon.show', compact('ont', 'details', 'customers', 'canReplace', 'replacementCandidates'));
     }
 
     public function updateMember(int $id, Request $request)
@@ -113,6 +121,26 @@ class GponController extends Controller
             return redirect()->route('gpon.show', $id)->with('success', 'ONT byla úspěšně zaregistrována.');
         } catch (\Exception $e) {
             return redirect()->route('gpon.show', $id)->with('error', 'Chyba při registraci: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Výměna ONT beze změny line-id: nový serial do stejného ont_id slotu jako
+     * původní (offline) ONT → circuit-id / line-id / IP zákazníka zůstávají.
+     */
+    public function replace(int $id, Request $request)
+    {
+        abort_unless($this->can('edit_all'), 403);
+        $data = $request->validate([
+            'new_ont_id' => 'required|integer|exists:onts,id',
+        ]);
+
+        try {
+            $this->gponService->replaceOnt($id, (int) $data['new_ont_id']);
+            return redirect()->route('gpon.show', $id)
+                ->with('success', 'ONT vyměněna — circuit-id, line-id i IP zákazníka zůstaly zachovány.');
+        } catch (\Exception $e) {
+            return redirect()->route('gpon.show', $id)->with('error', 'Výměna se nezdařila: ' . $e->getMessage());
         }
     }
 

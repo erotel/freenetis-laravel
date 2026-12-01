@@ -336,6 +336,31 @@
     </div>
     @endif
 
+    @if($ont->reg_status === 'registered' && $canReplace)
+    <div class="m-card" style="border:1px solid #fbbf24">
+        <div class="m-card-title">Vyměnit ONT</div>
+        <p class="m-form-hint">
+            Původní ONT je <strong>offline</strong> a na stejném PON portu je detekována nová ONT.
+            Výměna zaregistruje nový serial do <strong>stejného slotu (ONT ID {{ $ont->ont_id }})</strong>,
+            takže <strong>circuit-id, line-id i IP zákazníka zůstanou beze změny</strong>.
+        </p>
+        <form id="replace-form" method="POST" action="{{ route('gpon.replace', $ont->id) }}">
+            @csrf
+            <div class="m-form-group">
+                <label class="m-form-label">Náhradní ONT (nová na portu {{ $ont->gpon_port }})</label>
+                <select name="new_ont_id" id="replace-select" class="m-form-select" style="max-width:260px">
+                    @foreach($replacementCandidates as $cand)
+                        <option value="{{ $cand->id }}" data-serial="{{ $cand->serial }}">
+                            {{ $cand->serial }} (nová, ONT ID {{ $cand->ont_id }})
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+            <button type="button" class="m-btn m-btn-primary" onclick="replaceConfirm()">Vyměnit…</button>
+        </form>
+    </div>
+    @endif
+
     @if($ont->reg_status === 'registered')
     <div class="m-card">
         <div class="m-card-title">Odebrat ONT</div>
@@ -350,6 +375,38 @@
 
 </div>
 </div>
+
+@if($ont->reg_status === 'registered' && $canReplace)
+{{-- Potvrzení výměny technikem --}}
+<div id="replace-modal" style="display:none;position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.5);align-items:center;justify-content:center">
+    <div class="m-card" style="max-width:460px;margin:16px;background:var(--fn-card-bg,#fff)">
+        <div class="m-card-title">Potvrdit výměnu ONT</div>
+        <p style="font-size:16px">Opravdu vyměnit ONT na slotu <strong>ONT ID {{ $ont->ont_id }}</strong> (port {{ $ont->gpon_port }})?</p>
+        <table style="width:100%;border-collapse:collapse;font-size:16px;margin-bottom:10px">
+            <tr><td style="padding:4px 0;color:var(--fn-text-muted);width:140px">Původní (offline)</td>
+                <td style="font-family:monospace">{{ $ont->serial }}</td></tr>
+            <tr><td style="padding:4px 0;color:var(--fn-text-muted)">Nová</td>
+                <td style="font-family:monospace" id="rc-new">—</td></tr>
+        </table>
+        <p class="m-form-hint">
+            Stará ONT bude odebrána z OLT, nová zaregistrována na tentýž slot.
+            Circuit-id / line-id / IP zákazníka beze změny.
+        </p>
+        <div style="display:flex;gap:8px;margin-top:4px">
+            <button type="button" class="m-btn m-btn-primary" onclick="document.getElementById('replace-form').submit()">Ano, vyměnit</button>
+            <button type="button" class="m-btn" onclick="document.getElementById('replace-modal').style.display='none'">Zrušit</button>
+        </div>
+    </div>
+</div>
+<script>
+function replaceConfirm() {
+    var sel = document.getElementById('replace-select');
+    var opt = sel.options[sel.selectedIndex];
+    document.getElementById('rc-new').textContent = opt ? opt.getAttribute('data-serial') : '—';
+    document.getElementById('replace-modal').style.display = 'flex';
+}
+</script>
+@endif
 
 
 <script>

@@ -93,6 +93,70 @@ class GponTest extends CatalogTestCase
         $this->as()->delete(route('gpon.destroy', $id))->assertNotFound();
     }
 
+    private function dummyDetails(bool $online): array
+    {
+        return ['rx_power' => '-20', 'tx_power' => '2', 'voltage' => '3.3', 'current' => '10', 'temperature' => '40',
+            'distance' => '900', 'eth_status' => 'UP', 'eth_duplex' => 'full', 'eth_speed' => '1000',
+            'online' => $online, 'status' => $online ? 'Online' : 'Offline', 'firmware' => 'V5', 'model' => 'HG8010'];
+    }
+
+    public function test_vymena_ont(): void
+    {
+        $old = $this->ont('registered', ['port_index' => 4194304000, 'ont_id' => 5, 'serial' => 'OLD1']);
+        $new = $this->ont('new', ['port_index' => 4194304000, 'ont_id' => 9, 'serial' => 'NEW1']);
+
+        // původní offline + nová na stejném portu → tlačítko + kandidát
+        $this->gpon->shouldReceive('getOntDetails')->once()->andReturn($this->dummyDetails(false));
+        $show = $this->as()->get(route('gpon.show', $old))->assertOk();
+        $this->assertTrue($show->viewData('canReplace'));
+        $this->assertTrue($show->viewData('replacementCandidates')->pluck('id')->map(fn ($i) => (int) $i)->contains($new));
+        $show->assertSee('Vyměnit ONT');
+
+        // online → výměna nenabídnuta
+        $this->gpon->shouldReceive('getOntDetails')->once()->andReturn($this->dummyDetails(true));
+        $this->assertFalse($this->as()->get(route('gpon.show', $old))->viewData('canReplace'));
+
+        // akce výměny
+        $this->gpon->shouldReceive('replaceOnt')->once()->with($old, $new)->andReturnNull();
+        $this->as()->post(route('gpon.replace', $old), ['new_ont_id' => $new])
+            ->assertRedirect(route('gpon.show', $old))->assertSessionHas('success');
+
+        // validace a chyba služby
+        $this->as()->post(route('gpon.replace', $old), [])->assertSessionHasErrors('new_ont_id');
+        $this->gpon->shouldReceive('replaceOnt')->once()->andThrow(new \RuntimeException('jiný PON port'));
+        $this->as()->post(route('gpon.replace', $old), ['new_ont_id' => $new])
+            ->assertSessionHas('error', 'Výměna se nezdařila: jiný PON port');
+    }
+
+    /** Guardy výměny, které padnou PŘED jakýmkoli SNMP (status, PON port). */
+    public function test_vymena_guardy_bez_snmp(): void
+    {
+        app()->forgetInstance(GponService::class);
+        app()->offsetUnset(GponService::class);
+        $svc = new GponService();
+
+        $reg       = $this->ont('registered', ['port_index' => 4194304000, 'ont_id' => 5]);
+        $reg2      = $this->ont('registered', ['port_index' => 4194304000, 'ont_id' => 7]);
+        $newOther  = $this->ont('new', ['port_index' => 4194304001, 'ont_id' => 3]);
+
+        // old není registrovaná
+        $this->assertReplaceThrows($svc, $newOther, $reg, 'jen registrovanou');
+        // náhrada není ve stavu 'new'
+        $this->assertReplaceThrows($svc, $reg, $reg2, 'Nová');
+        // náhrada na jiném PON portu
+        $this->assertReplaceThrows($svc, $reg, $newOther, 'jiném PON portu');
+    }
+
+    private function assertReplaceThrows(GponService $svc, int $old, int $new, string $needle): void
+    {
+        try {
+            $svc->replaceOnt($old, $new);
+            $this->fail('Očekávána výjimka obsahující: ' . $needle);
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString($needle, $e->getMessage());
+        }
+    }
+
     public function test_uprava_cisla_domu(): void
     {
         $id = $this->ont('registered');
@@ -141,7 +205,7 @@ class GponTest extends CatalogTestCase
         foreach ([route('gpon.index'), route('gpon.show', $id), route('gpon.map')] as $url) {
             $this->as()->get($url)->assertForbidden();
         }
-        foreach ([route('gpon.scan'), route('gpon.register', $id), route('gpon.remove', $id), route('gpon.update-member', $id), route('gpon.update-house', $id)] as $url) {
+        foreach ([route('gpon.scan'), route('gpon.register', $id), route('gpon.remove', $id), route('gpon.replace', $id), route('gpon.update-member', $id), route('gpon.update-house', $id)] as $url) {
             $this->as()->post($url)->assertForbidden();
         }
         $this->as()->delete(route('gpon.destroy', $id))->assertForbidden();
