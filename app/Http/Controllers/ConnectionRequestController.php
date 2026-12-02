@@ -136,13 +136,16 @@ class ConnectionRequestController extends Controller
         abort_unless($canNewAll || $canNewOwn, 403);
         $this->checkEnabled();
 
+        // Žádost jen z neznámé IP (nové zařízení v síti) — ruční žádost je zrušená.
         $detected = $this->detectCurrentConnection($request);
+        $pending  = $detected && app(ConnectionRequestRepository::class)->hasPendingForIp($detected['ip']);
 
         return view('connection_requests.request', [
+            'pending'     => $pending,
             'deviceTypes' => $this->deviceTypes(),
             'templates'   => app(ConnectionRequestRepository::class)->deviceTemplates(),
             'defaultType' => (int) Setting::get('connection_request_device_default_type', 0),
-            'detected'    => $detected, // ['subnet_id','ip','mac'] nebo null
+            'detected'    => $pending ? null : $detected, // ['subnet_id','ip','mac'] nebo null
         ]);
     }
 
@@ -164,14 +167,21 @@ class ConnectionRequestController extends Controller
         // IP/MAC z hidden polí NEDŮVĚŘUJEME — znovu detekujeme z aktuální IP na serveru.
         $detected = $this->detectCurrentConnection($request);
 
-        // Brání duplicitní čekající žádosti pro stejnou (detekovanou) IP.
-        if ($detected && $requests->hasPendingForIp($detected['ip'])) {
-            $detected = null;
+        // Ruční žádost (bez rozpoznané neznámé IP) je zrušená: zákazník ze známé
+        // IP by jinak zakládal zařízení s ručně opsanou MAC a PPPoE účtem bez
+        // ověření, že zařízení v síti vůbec je. Stejně tak druhá žádost ze stejné IP.
+        if (!$detected) {
+            return redirect()->route('connection_requests.request')
+                ->with('error', 'Žádost lze podat jen z nového zařízení připojeného do sítě. Otevřete tuto stránku z něj, nebo kontaktujte technika.');
+        }
+        if ($requests->hasPendingForIp($detected['ip'])) {
+            return redirect()->route('connection_requests.request')
+                ->with('error', 'Pro toto zařízení už čeká žádost na vyřízení.');
         }
 
         // MAC je povinný — bez něj technik zařízení v DHCP nedohledá. Detekovaný
         // (radacct/SNMP) má přednost, jinak ho zadá zákazník.
-        $hasDetectedMac = $detected && !empty($detected['mac']);
+        $hasDetectedMac = !empty($detected['mac']);
 
         $rules = [
             'device_type_id'     => ['nullable', 'integer', Rule::in(array_keys($this->deviceTypes()))],
@@ -184,8 +194,8 @@ class ConnectionRequestController extends Controller
         $data = $request->validate($rules, [], ['mac_address' => 'MAC adresa']);
 
         $submit->handle($memberId, auth()->id(), [
-            'ip_address'         => $detected['ip'] ?? null,
-            'subnet_id'          => $detected['subnet_id'] ?? null,
+            'ip_address'         => $detected['ip'],
+            'subnet_id'          => $detected['subnet_id'],
             'mac_address'        => $hasDetectedMac ? $detected['mac'] : strtoupper(str_replace('-', ':', $data['mac_address'])),
             'device_type_id'     => $data['device_type_id'] ?? null,
             'device_template_id' => $data['device_template_id'] ?? null,

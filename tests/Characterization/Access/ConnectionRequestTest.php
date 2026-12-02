@@ -138,7 +138,7 @@ class ConnectionRequestTest extends DatabaseTestCase
         $this->as()->post(route('connection_requests.store'), $this->storeData(['device_type_id' => $memberType]))->assertSessionHasErrors('device_type_id');
         Setting::set('connection_request_device_types', '9:10');
         $this->as()->post(route('connection_requests.store'), $this->storeData())->assertSessionHasErrors('device_type_id');
-        $this->as($this->userId)->post(route('connection_requests.request_store'), ['device_type_id' => 8, 'mac_address' => '02:00:00:00:00:09'])->assertSessionHasErrors('device_type_id');
+        $this->as($this->userId)->withServerVariables(['REMOTE_ADDR' => '10.250.22.9'])->post(route('connection_requests.request_store'), ['device_type_id' => 8, 'mac_address' => '02:00:00:00:00:09'])->assertSessionHasErrors('device_type_id');
         $this->assertFalse(DB::table('connection_requests')->where('ip_address', '10.250.22.9')->exists());
     }
 
@@ -185,19 +185,35 @@ class ConnectionRequestTest extends DatabaseTestCase
 
     // ── samoobslužná žádost ──────────────────────────────────────────────────
 
-    public function test_samoobsluzna_bez_detekce_vyzaduje_mac(): void
+    /** Ruční žádost (bez rozpoznané neznámé IP) je zrušená — formulář se nezobrazí a uložení se odmítne. */
+    public function test_samoobsluzna_bez_detekce_se_neprijme(): void
     {
-        $this->as($this->userId)->get(route('connection_requests.request'))->assertOk()->assertViewHas('detected', null);
-        $this->as($this->userId)->post(route('connection_requests.request_store'), ['comment' => 'x'])->assertSessionHasErrors('mac_address');
-
+        $before = DB::table('connection_requests')->count();
+        $this->as($this->userId)->get(route('connection_requests.request'))->assertOk()->assertViewHas('detected', null)
+            ->assertSee('Otevřete tuto stránku z nového zařízení')->assertDontSee('name="mac_address"', false);
         $this->as($this->userId)->post(route('connection_requests.request_store'), ['mac_address' => 'aa:bb:cc:dd:ee:01', 'comment' => 'doma'])
+            ->assertRedirect(route('connection_requests.request'))->assertSessionHas('error');
+        $this->assertSame($before, DB::table('connection_requests')->count());
+    }
+
+    /** Z neznámé IP bez zjištěné MAC: MAC zadá zákazník, IP+podsíť se přiloží. */
+    public function test_samoobsluzna_s_detekci_ip_bez_mac_vyzaduje_mac(): void
+    {
+        $srv = ['REMOTE_ADDR' => '10.250.22.45'];
+        $this->as($this->userId)->withServerVariables($srv)->get(route('connection_requests.request'))->assertOk()->assertSee('name="mac_address"', false);
+        $this->as($this->userId)->withServerVariables($srv)->post(route('connection_requests.request_store'), ['comment' => 'x'])->assertSessionHasErrors('mac_address');
+        $this->as($this->userId)->withServerVariables($srv)->post(route('connection_requests.request_store'), ['mac_address' => 'aa:bb:cc:dd:ee:01', 'comment' => 'doma'])
             ->assertRedirect(route('connection_requests.by_member', $this->memberId))->assertSessionHas('success', 'Žádost o připojení byla odeslána. Ozveme se vám.');
         $cr = DB::table('connection_requests')->where('member_id', $this->memberId)->orderByDesc('id')->first();
-        $this->assertSame([null, null, 'AA:BB:CC:DD:EE:01', $this->userId], [$cr->ip_address, $cr->subnet_id, $cr->mac_address, (int) $cr->added_user_id]);
+        $this->assertSame(['10.250.22.45', $this->subnetId, 'AA:BB:CC:DD:EE:01', $this->userId], [$cr->ip_address, (int) $cr->subnet_id, $cr->mac_address, (int) $cr->added_user_id]);
 
         $noc = DB::table('email_queues')->where('to', 'noc@example.invalid')->orderByDesc('id')->first();
         $this->assertSame('Nová žádost o připojení — Char Zadatel', $noc->subject);
-        $this->assertStringContainsString("IP adresa: — doplní technik\nMAC adresa: AA:BB:CC:DD:EE:01\nPoznámka: doma", $noc->body);
+
+        // druhá žádost ze stejné IP už nejde (čeká první)
+        $this->as($this->userId)->withServerVariables($srv)->post(route('connection_requests.request_store'), ['mac_address' => 'aa:bb:cc:dd:ee:02'])
+            ->assertRedirect(route('connection_requests.request'))->assertSessionHas('error');
+        $this->assertSame(1, DB::table('connection_requests')->where('ip_address', '10.250.22.45')->count());
     }
 
     public function test_samoobsluzna_s_detekci_ip_a_mac_z_radacct(): void

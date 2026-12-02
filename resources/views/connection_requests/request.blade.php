@@ -19,8 +19,20 @@
 </div>
 @endif
 
+@if(!$detected)
+<div class="m-alert m-alert-warning" style="max-width:620px">
+    @if($pending)
+        <strong>Pro toto zařízení už čeká žádost na vyřízení.</strong> Technik se vám ozve.
+    @else
+        <strong>Nové zařízení jsme nerozpoznali.</strong>
+        Otevřete tuto stránku z nového zařízení připojeného do sítě (např. z notebooku nebo telefonu
+        připojeného přímo na nový router) — IP a MAC adresu pak k žádosti přiložíme automaticky.
+        Pokud to nejde, kontaktujte technika.
+    @endif
+</div>
+@else
 <div class="m-card" style="max-width:620px;margin-bottom:16px;font-size:14px;line-height:1.55">
-    Vyplňte, o jaké připojení / zařízení máte zájem. Technik vám přidělí IP adresu
+    Vyplňte, o jaké zařízení jde. Technik žádost zkontroluje
     a zařízení nastaví. Do poznámky můžete napsat upřesnění (např. kam zařízení patří).
 </div>
 
@@ -28,14 +40,12 @@
 @csrf
 
 <div class="m-card" style="margin-bottom:16px;max-width:620px">
-    @php $hasDetectedMac = $detected && !empty($detected['mac']); @endphp
+    @php $hasDetectedMac = !empty($detected['mac']); @endphp
 
-    @if($detected)
     <div class="m-alert m-alert-info" style="margin-bottom:14px">
         Zjistili jsme nové zařízení na vaší IP adrese <strong style="font-family:monospace">{{ $detected['ip'] }}</strong>@if($detected['mac']) (MAC <span style="font-family:monospace">{{ $detected['mac'] }}</span>)@endif.
         Tyto údaje k žádosti automaticky přiložíme.
     </div>
-    @endif
 
     <div class="m-form-group">
         <label class="m-form-label">MAC adresa zařízení <span style="color:#c0392b">*</span></label>
@@ -84,6 +94,7 @@
     @endif
 </div>
 </form>
+@endif
 
 <script>
 function filterTemplates(typeId) {
