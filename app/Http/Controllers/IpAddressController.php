@@ -276,7 +276,7 @@ class IpAddressController extends Controller
     {
         $subnetId = (int) $request->input('subnet_id');
 
-        return $request->validate([
+        $data = $request->validate([
             'iface_id'   => 'nullable|integer|exists:ifaces,id',
             'subnet_id'  => 'required|integer|exists:subnets,id',
             'member_id'  => 'nullable|integer|exists:members,id',
@@ -296,6 +296,14 @@ class IpAddressController extends Controller
             'ip_address.ipv4'   => 'Neplatný formát IP adresy.',
             'ip_address.unique' => 'Tato IP adresa je již v daném subnetu použita.',
         ]);
+
+        // Odškrtnutý checkbox prohlížeč neposílá → bez tohoto by DHCP / gateway /
+        // servisní adresa nešly vypnout (update by klíč vynechal a nechal 1).
+        foreach (['dhcp', 'gateway', 'service'] as $flag) {
+            $data[$flag] = $request->boolean($flag) ? 1 : 0;
+        }
+
+        return $data;
     }
 
     private function gatewayExistsInSubnet(int $subnetId, ?int $excludeId = null): bool

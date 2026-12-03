@@ -114,6 +114,24 @@ class IpAddressesTest extends DatabaseTestCase
         $this->assertNotNull($direct);
     }
 
+    /** Odškrtnutý checkbox se z formuláře neposílá — dřív tak DHCP/gateway/servisní nešlo vypnout. */
+    public function test_vypnuti_dhcp_gateway_servis(): void
+    {
+        $a = $this->subnet('10.240.3.0');
+        $this->as()->post(route('ip_addresses.store'), ['subnet_id' => $a, 'ip_address' => '10.240.3.1', 'dhcp' => 1, 'gateway' => 1, 'service' => 1])->assertSessionHasNoErrors();
+        $ip = $this->ip('10.240.3.1');
+        $this->assertSame([1, 1, 1], [(int) $ip->dhcp, (int) $ip->gateway, (int) $ip->service]);
+        DB::table('subnets')->where('id', $a)->update(['dhcp_expired' => 0]);
+
+        $this->as()->put(route('ip_addresses.update', $ip->id), ['subnet_id' => $a, 'ip_address' => '10.240.3.1'])->assertSessionHasNoErrors();
+        $ip = $this->ip('10.240.3.1');
+        $this->assertSame([0, 0, 0], [(int) $ip->dhcp, (int) $ip->gateway, (int) $ip->service]);
+        $this->assertSame(1, (int) DB::table('subnets')->where('id', $a)->value('dhcp_expired'), 'změna DHCP → přegenerovat export');
+
+        $this->as()->put(route('ip_addresses.update', $ip->id), ['subnet_id' => $a, 'ip_address' => '10.240.3.1', 'dhcp' => 1])->assertSessionHasNoErrors();
+        $this->assertSame(1, (int) $this->ip('10.240.3.1')->dhcp);
+    }
+
     public function test_prava(): void
     {
         $id = (int) DB::table('ip_addresses')->insertGetId(['ip_address' => '10.240.9.9']);
