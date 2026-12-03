@@ -37,11 +37,12 @@
     <x-filter-bar :fields="$filterFields" :action="route('subnets.index')" :current="$currentFilters" />
 </div>
 
-@if($canNew)
 <div class="m-actions">
+    @if($canNew)
     <a class="m-btn m-btn-success" href="{{ route('subnets.create') }}">+ Přidat subnet</a>
+    @endif
+    <a class="m-btn" href="{{ route('subnets.address_map') }}">Mapa adres</a>
 </div>
-@endif
 
 @php
     $nextDir = fn(string $col) => ($sort === $col && $dir === 'asc') ? 'desc' : 'asc';

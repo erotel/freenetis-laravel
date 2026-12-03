@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Domains\Access\Repositories\LineIdRepository;
 use App\Domains\Network\Actions\UpdateSubnetAction;
+use App\Domains\Network\Queries\AddressMapQuery;
 use App\Domains\Network\Repositories\SubnetRepository;
 use App\Http\Filters\SubnetFilter;
 use Illuminate\Http\Request;
@@ -56,6 +57,14 @@ class SubnetController extends Controller
             'showDns'        => $this->can('view_all', 'dns'),
             'showQos'        => $this->can('view_all', 'qos'),
         ]);
+    }
+
+    /** Grafická mapa adres — volné a obsazené části rozsahů (dříve Kohana subnets/address_map). */
+    public function addressMap(AddressMapQuery $query)
+    {
+        abort_unless($this->can('view_all'), 403);
+
+        return view('subnets.address_map', ['ranges' => $query->build()]);
     }
 
     public function show(int $id, LineIdRepository $lineIds)

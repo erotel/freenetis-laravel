@@ -475,6 +475,7 @@ Route::middleware('auth')->group(function () {
     Route::resource('transfers', TransferController::class)->only(['show']);
     Route::get('subnets', [SubnetController::class, 'index'])->name('subnets.index')
         ->middleware('acl:view_all,Subnets_Controller,subnet');
+    Route::get('subnets/address-map', [SubnetController::class, 'addressMap'])->name('subnets.address_map');
     Route::resource('subnets', SubnetController::class)->except(['index']);
     // IPoE line-id MAC-anomálie (přehození portů apod.)
     Route::get('line-id-anomalies', [LineIdAnomalyController::class, 'index'])->name('line_id_anomalies.index');
