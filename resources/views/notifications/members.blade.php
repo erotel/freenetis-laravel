@@ -27,12 +27,12 @@
     if ($message->sms_text)   $activateParts[] = 'odešle SMS';
 @endphp
 <div class="m-alert m-alert-info" style="margin-bottom:16px">
-    <strong>Akce:</strong>
-    <span class="m-badge m-badge-green" style="font-size:13px">Aktivovat</span>
-    — {{ implode(' / ', $activateParts) ?: 'tato zpráva nemá vyplněný žádný kanál' }} &nbsp;
-    <span class="m-badge m-badge-gray" style="font-size:13px">Beze změny</span> — nic se nezmění
-    @if($message->text)
-    &nbsp;<span class="m-badge m-badge-amber" style="font-size:13px">Deaktivovat</span> — odstraní přesměrování
+    @if($activateParts)
+    Zpráva {{ implode(' / ', $activateParts) }}. Vyfiltruj členy, u vybraných zaškrtni e-mail / SMS
+    @if($message->text)(přesměrování nastav v jeho sloupci)@endif a klikni na <strong>Provést notifikace</strong>.
+    Zaškrtávátko v záhlaví vybere všechny <strong>vyfiltrované</strong> řádky; odešle se jen to, co je zaškrtnuté a zároveň vidět ve filtru.
+    @else
+    Tato zpráva nemá vyplněný žádný kanál.
     @endif
 </div>
 
@@ -120,42 +120,6 @@
         </div>
     </div>
 
-    <div style="border-top:1px solid #eee;margin:14px 0 10px"></div>
-
-    <strong>Nastavit hodnotu jen pro vyfiltrované řádky:</strong>
-    <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;align-items:end">
-        @if($message->text)
-        <div>
-            <div class="m-form-label">Přesměrování</div>
-            <select class="m-form-select" id="bulk-redir" style="width:140px">
-                <option value="{{ $KEEP }}">Beze změny</option>
-                <option value="{{ $ACTIVATE }}">Aktivovat</option>
-                <option value="{{ $DEACTIVATE }}">Deaktivovat</option>
-            </select>
-        </div>
-        @endif
-        @if($message->email_text)
-        <div>
-            <div class="m-form-label">E-mail</div>
-            <select class="m-form-select" id="bulk-email" style="width:140px">
-                <option value="{{ $KEEP }}">Beze změny</option>
-                <option value="{{ $ACTIVATE }}">Aktivovat</option>
-            </select>
-        </div>
-        @endif
-        @if($message->sms_text)
-        <div>
-            <div class="m-form-label">SMS</div>
-            <select class="m-form-select" id="bulk-sms" style="width:140px">
-                <option value="{{ $KEEP }}">Beze změny</option>
-                <option value="{{ $ACTIVATE }}">Aktivovat</option>
-            </select>
-        </div>
-        @endif
-        <div>
-            <button type="button" class="m-btn m-btn-primary" id="bulk-apply">Použít na vyfiltrované</button>
-        </div>
-    </div>
 </div>
 
 {{-- Tabulka členů --}}
@@ -170,9 +134,24 @@
             <th>Přerušení</th>
             <th style="white-space:nowrap">Whitelist</th>
             <th style="white-space:nowrap">Oznámení</th>
-            @if($message->text)       <th style="white-space:nowrap">Přesměrování</th> @endif
-            @if($message->email_text) <th style="white-space:nowrap">E-mail</th> @endif
-            @if($message->sms_text)   <th style="white-space:nowrap">SMS</th> @endif
+            @if($message->text)
+            <th style="white-space:nowrap">Přesměrování<br>
+                <select class="m-form-select" id="redir-all" style="width:120px;font-size:12px;padding:2px 4px" title="Nastavit všem vyfiltrovaným">
+                    <option value="">vyfiltrovaným…</option>
+                    <option value="{{ $KEEP }}">—</option>
+                    <option value="{{ $ACTIVATE }}">Aktivovat</option>
+                    <option value="{{ $DEACTIVATE }}">Deaktivovat</option>
+                </select>
+            </th>
+            @endif
+            @if($message->email_text)
+            <th style="white-space:nowrap"><label style="cursor:pointer"><input type="checkbox" id="email-all" title="Vybrat všechny vyfiltrované"> E-mail</label>
+                <div style="font-weight:400;font-size:12px"><span id="email-selected">0</span> vybráno</div></th>
+            @endif
+            @if($message->sms_text)
+            <th style="white-space:nowrap"><label style="cursor:pointer"><input type="checkbox" id="sms-all" title="Vybrat všechny vyfiltrované"> SMS</label>
+                <div style="font-weight:400;font-size:12px"><span id="sms-selected">0</span> vybráno</div></th>
+            @endif
         </tr>
     </thead>
     <tbody>
@@ -188,7 +167,6 @@
             1, 17   => 'm-badge-amber',
             default => 'm-badge-gray',
         };
-        $defaultRedir = $m->has_redirection ? $ACTIVATE : $KEEP;
         $balanceNeg   = ($m->credit_balance !== null && $m->credit_balance < 0) ? '1' : '0';
         $notifRedirOff = !$m->notification_by_redirection;
         $notifEmailOff = !$m->notification_by_email;
@@ -248,27 +226,31 @@
             @endif
         </td>
         @if($message->text)
-        <td style="text-align:center">
-            <input type="hidden" class="fn-redir" name="redirection[{{ $m->id }}]" value="{{ $defaultRedir }}">
-            <span class="fn-redir-label">
-                @if($defaultRedir === $ACTIVATE)
-                    <span class="m-tag m-tag-green">Aktivovat</span>
-                @else
-                    <span style="color:#aaa">—</span>
-                @endif
-            </span>
+        <td style="text-align:center;white-space:nowrap">
+            @if($m->has_redirection)<span class="m-tag m-tag-green" style="font-size:11px" title="Přesměrování je aktivní">aktivní</span>@endif
+            <select class="m-form-select fn-redir" style="width:110px;font-size:12px;padding:2px 4px">
+                <option value="{{ $KEEP }}">—</option>
+                <option value="{{ $ACTIVATE }}">Aktivovat</option>
+                <option value="{{ $DEACTIVATE }}">Deaktivovat</option>
+            </select>
         </td>
         @endif
         @if($message->email_text)
         <td style="text-align:center">
-            <input type="hidden" class="fn-email" name="email[{{ $m->id }}]" value="{{ $KEEP }}">
-            <span class="fn-email-label"><span style="color:#aaa">—</span></span>
+            @if($m->email_contacts_count)
+                <input type="checkbox" class="fn-email" title="{{ (int) $m->email_contacts_count }} e-mailů">
+            @else
+                <span style="color:#aaa" title="Člen nemá e-mail">—</span>
+            @endif
         </td>
         @endif
         @if($message->sms_text)
         <td style="text-align:center">
-            <input type="hidden" class="fn-sms" name="sms[{{ $m->id }}]" value="{{ $KEEP }}">
-            <span class="fn-sms-label"><span style="color:#aaa">—</span></span>
+            @if($m->phone_contacts_count)
+                <input type="checkbox" class="fn-sms" title="{{ (int) $m->phone_contacts_count }} telefonů">
+            @else
+                <span style="color:#aaa" title="Člen nemá telefon">—</span>
+            @endif
         </td>
         @endif
     </tr>
@@ -335,39 +317,49 @@
         applyFilterVisibility();
     });
 
-    function labelHtml(val) {
-        if (val === String(ACTIVATE))   return '<span class="m-tag m-tag-green">Aktivovat</span>';
-        if (val === String(DEACTIVATE)) return '<span class="m-tag m-tag-amber">Deaktivovat</span>';
-        return '<span style="color:#aaa">—</span>';
+    function visibleRows() {
+        return Array.prototype.filter.call(document.querySelectorAll('.fn-row'), rowMatchesFilter);
     }
 
-    // Bulk-apply: nastaví hidden input + překreslí label, jen na vyfiltrované řádky.
-    document.getElementById('bulk-apply')?.addEventListener('click', function () {
-        var redir = document.getElementById('bulk-redir')?.value;
-        var email = document.getElementById('bulk-email')?.value;
-        var sms   = document.getElementById('bulk-sms')?.value;
-        document.querySelectorAll('.fn-row').forEach(function (tr) {
-            if (!rowMatchesFilter(tr)) return;
-            if (redir) {
-                var r = tr.querySelector('.fn-redir');
-                var rl = tr.querySelector('.fn-redir-label');
-                if (r) r.value = redir;
-                if (rl) rl.innerHTML = labelHtml(redir);
-            }
-            if (email) {
-                var e = tr.querySelector('.fn-email');
-                var el = tr.querySelector('.fn-email-label');
-                if (e) e.value = email;
-                if (el) el.innerHTML = labelHtml(email);
-            }
-            if (sms) {
-                var s = tr.querySelector('.fn-sms');
-                var sl = tr.querySelector('.fn-sms-label');
-                if (s) s.value = sms;
-                if (sl) sl.innerHTML = labelHtml(sms);
-            }
+    // počty vybraných (jen viditelné řádky — skryté se neodešlou) + stav „vybrat vše"
+    function refreshSelection() {
+        ['email', 'sms'].forEach(function (ch) {
+            var all = document.getElementById(ch + '-all');
+            if (!all) return;
+            var boxes = visibleRows().map(function (tr) { return tr.querySelector('.fn-' + ch); }).filter(Boolean);
+            var checked = boxes.filter(function (cb) { return cb.checked; }).length;
+            document.getElementById(ch + '-selected').textContent = checked;
+            all.checked = boxes.length > 0 && checked === boxes.length;
+            all.indeterminate = checked > 0 && checked < boxes.length;
+        });
+    }
+
+    ['email', 'sms'].forEach(function (ch) {
+        document.getElementById(ch + '-all')?.addEventListener('change', function () {
+            var on = this.checked;
+            visibleRows().forEach(function (tr) {
+                var cb = tr.querySelector('.fn-' + ch);
+                if (cb) cb.checked = on;
+            });
+            refreshSelection();
         });
     });
+    document.querySelectorAll('.fn-email, .fn-sms').forEach(function (cb) { cb.addEventListener('change', refreshSelection); });
+
+    document.getElementById('redir-all')?.addEventListener('change', function () {
+        if (this.value === '') return;
+        var v = this.value;
+        visibleRows().forEach(function (tr) {
+            var sel = tr.querySelector('.fn-redir');
+            if (sel) sel.value = v;
+        });
+        this.value = '';
+    });
+
+    [fType, fSpeed, fBalance, fWhitelist, fInterrupted, fNotifOff].forEach(function (el) {
+        el?.addEventListener('change', refreshSelection);
+    });
+    fClear?.addEventListener('click', refreshSelection);
 
     // Před submitnutím sečíst kolik akcí se odešle a požádat o potvrzení.
     // Pozor: musíme vybrat KONKRÉTNÍ formulář ID, jinak document.querySelector('form')
@@ -380,10 +372,10 @@
             smsMembers:    0, smsMessages:   0,
             optOutRedir:   0, optOutEmail:   0, optOutSms: 0,
         };
-        document.querySelectorAll('.fn-row').forEach(function (tr) {
+        visibleRows().forEach(function (tr) {
             var redir = parseInt(tr.querySelector('.fn-redir')?.value || '0', 10);
-            var email = parseInt(tr.querySelector('.fn-email')?.value || '0', 10);
-            var sms   = parseInt(tr.querySelector('.fn-sms')?.value   || '0', 10);
+            var email = tr.querySelector('.fn-email')?.checked ? ACTIVATE : 0;
+            var sms   = tr.querySelector('.fn-sms')?.checked ? ACTIVATE : 0;
             var emailContacts = parseInt(tr.dataset.emailContacts || '0', 10);
             var phoneContacts = parseInt(tr.dataset.phoneContacts || '0', 10);
 
@@ -407,7 +399,7 @@
         var total = counts.redirMembers + counts.redirDMembers + counts.emailMembers + counts.smsMembers;
         if (total === 0) {
             ev.preventDefault();
-            alert('Není nastavena žádná akce — vyber filtr a klikni na „Použít na vyfiltrované".');
+            alert('Není vybrána žádná akce — zaškrtni e-mail / SMS nebo nastav přesměrování u vyfiltrovaných členů.');
             return;
         }
 
@@ -440,11 +432,11 @@
         // ze submitu (disabled). 1 input bez ohledu na počet členů → drží to i
         // notifikaci na 2000+ lidí bez ohledu na PHP `max_input_vars`.
         var payload = { redirection: {}, email: [], sms: [] };
-        document.querySelectorAll('.fn-row').forEach(function (tr) {
+        visibleRows().forEach(function (tr) {
             var memberId = parseInt(tr.dataset.memberId, 10);
             var r = parseInt(tr.querySelector('.fn-redir')?.value || '0', 10);
-            var e = parseInt(tr.querySelector('.fn-email')?.value || '0', 10);
-            var s = parseInt(tr.querySelector('.fn-sms')?.value   || '0', 10);
+            var e = tr.querySelector('.fn-email')?.checked ? ACTIVATE : 0;
+            var s = tr.querySelector('.fn-sms')?.checked ? ACTIVATE : 0;
             if (r === ACTIVATE || r === DEACTIVATE) payload.redirection[memberId] = r;
             if (e === ACTIVATE) payload.email.push(memberId);
             if (s === ACTIVATE) payload.sms.push(memberId);

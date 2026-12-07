@@ -225,6 +225,23 @@ class NotifyMembersTest extends DatabaseTestCase
         $this->assertSame('Kredit -350,50 Kc, VS 7700111 do 15.', DB::table('sms_messages')->where('receiver', $a['phone'])->value('text'));
     }
 
+    public function test_hromadne_vyber_zaskrtavanim(): void
+    {
+        $x = $this->member(1);
+        $noContact = (int) DB::table('members')->insertGetId(['name' => 'Char Bez ' . $this->tag, 'type' => 2, 'registration' => 1, 'locked' => 0,
+            'address_point_id' => (int) DB::table('members')->whereNotNull('address_point_id')->value('address_point_id'),
+            'entrance_date' => '2020-01-01', 'leaving_date' => '9999-12-31']);
+        $html = $this->as()->get(route('notifications.members', $this->messageId))->assertOk()->getContent();
+
+        $this->assertStringNotContainsString('Použít na vyfiltrované', $html, 'hrubé hromadné nastavení zrušeno');
+        $this->assertStringContainsString('id="email-all"', $html);
+        $this->assertStringContainsString('id="sms-all"', $html);
+        $this->assertSame(0, preg_match('/class="fn-(email|sms)"[^>]*checked/', $html), 'výchozí stav nezaškrtnuto');
+        $row = fn (int $id) => preg_match('/data-member-id="' . $id . '".*?<\/tr>/s', $html, $m) ? $m[0] : '';
+        $this->assertStringContainsString('class="fn-email"', $row($x['member']));
+        $this->assertStringNotContainsString('class="fn-email"', $row($noContact), 'bez e-mailu nejde zaškrtnout');
+    }
+
     public function test_hromadne_bez_akce_a_seznam_clenu(): void
     {
         $x = $this->member(0);
