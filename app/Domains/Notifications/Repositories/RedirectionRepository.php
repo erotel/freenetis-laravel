@@ -118,6 +118,21 @@ class RedirectionRepository
             ->pluck('c.value');
     }
 
+    /** Kontakty daného typu po členech (u.member_id => [hodnoty]). @return array<int, string[]> */
+    public function contactsByMember(array $memberIds, int $type): array
+    {
+        $out = [];
+        foreach (DB::table('contacts as c')
+            ->join('users_contacts as uc', 'uc.contact_id', '=', 'c.id')
+            ->join('users as u', 'u.id', '=', 'uc.user_id')
+            ->whereIn('u.member_id', $memberIds)
+            ->where('c.type', $type)
+            ->get(['u.member_id', 'c.value']) as $row) {
+            $out[(int) $row->member_id][] = (string) $row->value;
+        }
+        return $out;
+    }
+
     /** Řádek IP adresy (cíl ručního přesměrování), nebo null. */
     public function ip(int $ipId): ?object
     {

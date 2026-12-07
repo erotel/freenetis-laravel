@@ -30,6 +30,9 @@
     <div class="m-form-group">
         <label class="m-form-label">Text emailu <span style="font-weight:400;color:#aaa">(HTML)</span></label>
         <textarea class="m-form-input wysiwyg" name="email_text" rows="12">{{ old('email_text', $message?->email_text) }}</textarea>
+        <div class="m-form-hint">Proměnné (e-mail i SMS): <code>{member_name}</code> <code>{member_id}</code> <code>{balance}</code> (kredit)
+            <code>{variable_symbol}</code> <code>{account_number}</code> <code>{iban}</code> <code>{payment_amount}</code> (měsíční platba)
+            <code>{comment}</code> (hromadné upozornění); jen e-mail: <code>{payment_qr}</code> (QR platba).</div>
     </div>
     <div class="m-form-group">
         <label class="m-form-label">Text SMS <span style="font-weight:400;color:#aaa">(max 760 znaků)</span></label>

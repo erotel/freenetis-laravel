@@ -2,10 +2,10 @@
 
 namespace App\Domains\Notifications\Actions;
 
-use App\Domains\Billing\Documents\PaymentQrService;
 use App\Domains\Notifications\Queries\NotificationRecipientsQuery;
 use App\Domains\Notifications\Repositories\RedirectionRepository;
 use App\Domains\Notifications\Support\Outbox;
+use App\Domains\Notifications\Support\PaymentQrEmbed;
 use App\Models\Message;
 use App\Models\Setting;
 use Illuminate\Support\Facades\DB;
@@ -93,36 +93,14 @@ class ActivateAutoMessageAction
     {
         $body = Message::substitute($message->email_text ?? $message->text ?? '', app(\App\Domains\Notifications\Support\MemberPlaceholders::class)->forMember((int) $member->id));
 
-        // QR platba podle tarifu člena jako inline (cid) obrázek — spolehlivě i v Gmailu;
-        // když QR nejde sestavit (chybí účet/VS/tarif), placeholder zmizí.
-        $qr = null;
-        if (str_contains($body, '{payment_qr}')) {
-            $qr   = app(PaymentQrService::class)->pngBytesForMember((int) $member->id);
-            $body = str_replace('{payment_qr}', $qr
-                ? '<img src="cid:payment_qr.png" alt="QR platba" width="200" height="200" style="width:200px;height:200px">'
-                : '', $body);
-        }
+        [$body, $qr] = app(PaymentQrEmbed::class)->embed($body, (int) $member->id);
 
         $id = DB::table('email_queues')->insertGetId([
             'from' => $cfg['from'], 'to' => $member->email, 'subject' => self::subject($cfg, $message->name), 'body' => $body, 'state' => 0,
         ]);
         if ($qr !== null) {
-            $this->attachQr($id, $qr);
+            app(PaymentQrEmbed::class)->attach($id, $qr);
         }
-    }
-
-    private function attachQr(int $emailQueueId, string $png): void
-    {
-        $dir = storage_path('app/private/qr');
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0770, true);
-        }
-        $path = $dir . '/qr_' . $emailQueueId . '.png';
-        file_put_contents($path, $png);
-
-        DB::table('email_queue_attachments')->insert([
-            'email_queue_id' => $emailQueueId, 'path' => $path, 'name' => 'payment_qr.png', 'mime' => 'image/png', 'inline' => 1, 'created_at' => now(),
-        ]);
     }
 
     /** log_queues (Kohana Log_queue_Model::info: type 3, state 0, statistika v exception_backtrace) — i při nulách. */

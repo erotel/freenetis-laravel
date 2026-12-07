@@ -160,6 +160,43 @@ class NotifyMembersTest extends DatabaseTestCase
         $this->assertSame([1, 0], [$this->redirected($wl['ips']), $this->redirected($a['ips'])]);
     }
 
+    public function test_hromadne_personalizace_kredit_vs_qr(): void
+    {
+        $a = $this->member(1);
+        $b = $this->member(1);
+        foreach ([[$a, -350.5, '7700111'], [$b, 1200, '7700222']] as [$x, $balance, $vs]) {
+            $acc = (int) DB::table('accounts')->insertGetId(['member_id' => $x['member'], 'account_attribute_id' => \App\Domains\Billing\Support\AccountAttribute::CREDIT,
+                'balance' => $balance, 'comment' => '']);
+            DB::table('variable_symbols')->insert(['account_id' => $acc, 'variable_symbol' => $vs]);
+        }
+        $qr = $this->mock(\App\Domains\Billing\Documents\PaymentQrService::class);
+        $qr->shouldReceive('paymentInfoForMember')->andReturnUsing(fn ($id) => $id === $b['member'] ? null
+            : ['iban' => 'CZ00', 'account_number' => '123/0100', 'amount' => 450.0, 'vs' => '7700111', 'spayd' => 'SPD']);
+        $qr->shouldReceive('pngBytesForMember')->andReturnUsing(fn ($id) => $id === $a['member'] ? 'PNGDATA' : null);
+
+        DB::table('messages')->where('id', $this->messageId)->update([
+            'email_text' => '<p>{member_name}: kredit {balance} Kč, VS {variable_symbol}, účet {account_number}, platba {payment_amount} ({comment})</p>{payment_qr}',
+            'sms_text'   => 'Kredit {balance} Kc, VS {variable_symbol} {comment}',
+        ]);
+        $this->bulk(['email' => [$a['member'], $b['member']], 'sms' => [$a['member']]], 'do 15.')
+            ->assertSessionHas('success', 'Odesláno 2 e-mailů. Odesláno 1 SMS.');
+
+        $mailA = DB::table('email_queues')->where('to', $a['email'])->first();
+        $this->assertSame('<p>Char Notif ' . $this->tag . ': kredit -350,50 Kč, VS 7700111, účet 123/0100, platba 450,00 (do 15.)</p>'
+            . '<img src="cid:payment_qr.png" alt="QR platba" width="200" height="200" style="width:200px;height:200px">', $mailA->body);
+        $this->assertNotNull($mailA->access_time);
+        $att = DB::table('email_queue_attachments')->where('email_queue_id', $mailA->id)->first();
+        $this->assertSame(['payment_qr.png', 'image/png', 1], [$att->name, $att->mime, (int) $att->inline]);
+        $this->assertSame('PNGDATA', file_get_contents($att->path));
+        @unlink($att->path);
+
+        $this->assertSame('<p>Char Notif ' . $this->tag . ': kredit 1 200,00 Kč, VS 7700222, účet , platba  (do 15.)</p>',
+            DB::table('email_queues')->where('to', $b['email'])->value('body'), 'bez QR → placeholder zmizí');
+        $this->assertSame(0, DB::table('email_queue_attachments')->whereIn('email_queue_id',
+            DB::table('email_queues')->where('to', $b['email'])->pluck('id'))->count());
+        $this->assertSame('Kredit -350,50 Kc, VS 7700111 do 15.', DB::table('sms_messages')->where('receiver', $a['phone'])->value('text'));
+    }
+
     public function test_hromadne_bez_akce_a_seznam_clenu(): void
     {
         $x = $this->member(0);

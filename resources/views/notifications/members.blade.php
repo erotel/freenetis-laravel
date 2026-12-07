@@ -48,6 +48,8 @@
 {{-- Komentář --}}
 <div class="m-card" style="margin-bottom:16px;padding:14px 1.25rem">
     <div class="m-form-label">Komentář (nahradí <code>{comment}</code> ve zprávě)</div>
+    <div class="m-form-hint" style="margin-bottom:6px">E-mail a SMS se doplní pro každého člena zvlášť: <code>{member_name}</code>, <code>{balance}</code>,
+        <code>{variable_symbol}</code>, <code>{payment_amount}</code>, <code>{payment_qr}</code> (QR platba, jen e-mail)…</div>
     <textarea class="m-form-input" name="comment" rows="2" style="width:100%;box-sizing:border-box"></textarea>
 </div>
 

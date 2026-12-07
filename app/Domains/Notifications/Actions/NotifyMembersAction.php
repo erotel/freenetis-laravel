@@ -4,8 +4,11 @@ namespace App\Domains\Notifications\Actions;
 
 use App\Domains\Audit\AuditLogger;
 use App\Domains\Notifications\Repositories\RedirectionRepository;
+use App\Domains\Notifications\Support\MemberPlaceholders;
 use App\Domains\Notifications\Support\NotificationResult;
 use App\Domains\Notifications\Support\Outbox;
+use App\Domains\Notifications\Support\PaymentQrEmbed;
+use App\Models\Message;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -13,12 +16,17 @@ use Illuminate\Support\Facades\DB;
  * ponechat / deaktivace — v jedné transakci kvůli souběhu s cronem; whitelist
  * se respektuje, pokud zpráva nemá ignore_whitelist), e-mail a SMS s {comment}
  * po dávkách mimo transakci (rozeslané dávky zůstanou ve frontě i při chybě).
+ * Obsahuje-li text členské placeholdery ({balance}, {variable_symbol},
+ * {payment_qr}…), sestaví se e-mail/SMS pro každého člena zvlášť.
  * Oprávnění kontroluje volající.
  */
 class NotifyMembersAction
 {
-    public function __construct(private RedirectionRepository $redirects)
-    {
+    public function __construct(
+        private RedirectionRepository $redirects,
+        private MemberPlaceholders $placeholders,
+        private PaymentQrEmbed $qr,
+    ) {
     }
 
     /**
@@ -52,18 +60,54 @@ class NotifyMembersAction
             }
         });
 
+        $personal = MemberPlaceholders::usedIn($message->email_text) || MemberPlaceholders::usedIn($message->sms_text);
+        if ($personal) {
+            // per-člen dotazy + QR: na ~2000 členů déle než výchozích 30 s
+            @set_time_limit(600);
+        }
+        $vars = [];
+        $varsFor = function (int $memberId) use (&$vars): array {
+            return $vars[$memberId] ??= $this->placeholders->forMember($memberId);
+        };
+
         if ($message->email_text && $emailMemberIds) {
             $subject = Outbox::subject($message->name);
             $body    = str_replace('{comment}', $comment, $message->email_text);
-            $result->emails = Outbox::insertChunked('email_queues', $this->redirects->contacts($emailMemberIds, Outbox::CONTACT_EMAIL)->map(fn ($to) => [
-                'from' => Outbox::from(), 'to' => $to, 'subject' => $subject, 'body' => $body, 'state' => 0, 'access_time' => $now,
-            ]));
+            if (MemberPlaceholders::usedIn($body)) {
+                foreach ($this->redirects->contactsByMember($emailMemberIds, Outbox::CONTACT_EMAIL) as $memberId => $emails) {
+                    [$personalBody, $png] = $this->qr->embed(Message::substitute($body, $varsFor($memberId)), $memberId);
+                    foreach ($emails as $to) {
+                        $id = (int) DB::table('email_queues')->insertGetId([
+                            'from' => Outbox::from(), 'to' => $to, 'subject' => $subject, 'body' => $personalBody, 'state' => 0, 'access_time' => $now,
+                        ]);
+                        if ($png !== null) {
+                            $this->qr->attach($id, $png);
+                        }
+                        $result->emails++;
+                    }
+                }
+            } else {
+                $result->emails = Outbox::insertChunked('email_queues', $this->redirects->contacts($emailMemberIds, Outbox::CONTACT_EMAIL)->map(fn ($to) => [
+                    'from' => Outbox::from(), 'to' => $to, 'subject' => $subject, 'body' => $body, 'state' => 0, 'access_time' => $now,
+                ]));
+            }
         }
 
         if ($message->sms_text && ($gateway = Outbox::smsGateway()) && $smsMemberIds) {
             $text = str_replace('{comment}', $comment, $message->sms_text);
-            $result->sms = Outbox::insertChunked('sms_messages', $this->redirects->contacts($smsMemberIds, Outbox::CONTACT_PHONE)
-                ->map(fn ($phone) => Outbox::smsRow($userId, $now, $text, $phone, $gateway)));
+            if (MemberPlaceholders::usedIn($text)) {
+                $rows = [];
+                foreach ($this->redirects->contactsByMember($smsMemberIds, Outbox::CONTACT_PHONE) as $memberId => $phones) {
+                    $personalText = str_replace(PaymentQrEmbed::PLACEHOLDER, '', Message::substitute($text, $varsFor($memberId), false));
+                    foreach ($phones as $phone) {
+                        $rows[] = Outbox::smsRow($userId, $now, $personalText, $phone, $gateway);
+                    }
+                }
+                $result->sms = Outbox::insertChunked('sms_messages', $rows);
+            } else {
+                $result->sms = Outbox::insertChunked('sms_messages', $this->redirects->contacts($smsMemberIds, Outbox::CONTACT_PHONE)
+                    ->map(fn ($phone) => Outbox::smsRow($userId, $now, $text, $phone, $gateway)));
+            }
         }
 
         if ($result->redirectsActivated || $result->redirectsDeactivated) {

@@ -13,6 +13,15 @@ use App\Domains\Members\Repositories\MemberRepository;
  */
 class MemberPlaceholders
 {
+    /** Klíče, které forMember() doplňuje (+ {payment_qr} řeší PaymentQrEmbed). */
+    public const KEYS = ['member_name', 'member_id', 'leaving_date', 'entrance_date', 'balance', 'variable_symbol', 'account_number', 'iban', 'payment_amount'];
+
+    /** Obsahuje text nějaký členský placeholder (vč. {payment_qr})? */
+    public static function usedIn(?string $text): bool
+    {
+        return $text !== null && (bool) preg_match('/\{(' . implode('|', self::KEYS) . '|payment_qr)\}/', $text);
+    }
+
     public function __construct(
         private MemberRepository $members,
         private LedgerRepository $ledger,
