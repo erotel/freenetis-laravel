@@ -8,7 +8,6 @@ use App\Domains\Network\Exceptions\IfaceIpRejected;
 use App\Domains\Network\Repositories\IfaceRepository;
 use App\Models\Iface;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 
 /** Síťová rozhraní zařízení (IP, odvozená IPv6, DHCP, přípojná místa); logika v doméně Network. */
 class IfaceController extends Controller
@@ -20,6 +19,30 @@ class IfaceController extends Controller
     ];
 
     public function __construct(private IfaceRepository $ifaces) {}
+
+    /**
+     * MAC nesmí mít jiné rozhraní. Výjimka: na stejném zařízení, je-li jedno
+     * z dvojice bridge/VLAN (MikroTik bridge i VLAN přebírají MAC portu).
+     * Při úpravě se nezměněná MAC nekontroluje — v DB jsou historické
+     * duplicity a nesmí blokovat např. přidání IP.
+     */
+    private function macUniqueRule(?int $deviceId, int $type, ?int $ignoreId = null, ?string $currentMac = null): \Closure
+    {
+        return function (string $attribute, $value, \Closure $fail) use ($deviceId, $type, $ignoreId, $currentMac) {
+            if ($value === null || $value === '' || ($currentMac !== null && strcasecmp($value, $currentMac) === 0)) {
+                return;
+            }
+            $shared = [Iface::BRIDGE, Iface::VLAN_IFACE];
+            $taken = \Illuminate\Support\Facades\DB::table('ifaces')->where('mac', $value)
+                ->when($ignoreId, fn ($q) => $q->where('id', '<>', $ignoreId))
+                ->when($deviceId, fn ($q) => $q->where(fn ($w) => $w->whereNull('device_id')->orWhere('device_id', '<>', $deviceId)
+                    ->orWhere(fn ($same) => in_array($type, $shared, true) ? $same->whereRaw('0 = 1') : $same->whereNotIn('type', $shared))))
+                ->exists();
+            if ($taken) {
+                $fail(self::MAC_MESSAGES['mac.unique']);
+            }
+        };
+    }
 
     private function can(string $action = 'view_all'): bool
     {
@@ -57,7 +80,7 @@ class IfaceController extends Controller
             'device_id' => 'required|integer|exists:devices,id',
             'type'      => 'required|integer|in:1,2,3,4,5,6,7',
             'name'      => 'required|string|max:254',
-            'mac'       => [($type === Iface::ETHERNET || $type === Iface::WIRELESS) ? 'required' : 'nullable', 'string', self::MAC_REGEX, 'unique:ifaces,mac'],
+            'mac'       => [($type === Iface::ETHERNET || $type === Iface::WIRELESS) ? 'required' : 'nullable', 'string', self::MAC_REGEX, $this->macUniqueRule((int) $request->input('device_id') ?: null, $type)],
             'comment'   => 'nullable|string|max:254',
         ], self::MAC_MESSAGES);
 
@@ -90,7 +113,7 @@ class IfaceController extends Controller
         // IP adresy se kontrolují všechny předem — nic se neuloží napůl.
         $rules = [
             'name'           => 'required|string|max:254',
-            'mac'            => ['nullable', 'string', self::MAC_REGEX, Rule::unique('ifaces', 'mac')->ignore($id)],
+            'mac'            => ['nullable', 'string', self::MAC_REGEX, $this->macUniqueRule($iface->device_id ? (int) $iface->device_id : null, (int) $iface->type, $id, $iface->mac)],
             'comment'        => 'nullable|string|max:254',
             'new_ip_address' => ['nullable', 'ipv4', new \App\Rules\IpInSubnet($request->input('new_ip_subnet'))],
             'new_ip_subnet'  => 'nullable|integer|exists:subnets,id',

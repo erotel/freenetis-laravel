@@ -126,6 +126,38 @@ class IfacesTest extends DatabaseTestCase
             'stará podsíť bez IP pryč, nové přibyly');
     }
 
+    public function test_duplicitni_mac_bridge_a_stara_data(): void
+    {
+        $a = $this->device();
+        $b = $this->device();
+        $s = $this->subnet('10.247.6.0');
+        $mac = strtoupper($this->mac());
+        DB::table('ifaces')->insert(['type' => 2, 'name' => 'ether10', 'device_id' => $a['device'], 'mac' => $mac]);
+        DB::table('ifaces')->insert(['type' => 2, 'name' => 'eth10', 'device_id' => $b['device'], 'mac' => $mac]); // stará duplicita
+        $bridge = (int) DB::table('ifaces')->insertGetId(['type' => 4, 'name' => 'bridge1', 'device_id' => $a['device'], 'mac' => $mac]);
+
+        // úprava bez změny MAC (i jiná velikost písmen) projde a přidá IP
+        $this->as()->put(route('ifaces.update', $bridge), ['name' => 'bridge1', 'mac' => strtolower($mac), 'new_ip_address' => '10.247.6.1', 'new_ip_subnet' => $s])
+            ->assertSessionHasNoErrors()->assertRedirect(route('devices.show', $a['device']));
+        $this->assertSame(['10.247.6.1'], DB::table('ip_addresses')->where('iface_id', $bridge)->pluck('ip_address')->all());
+
+        // stejná MAC na stejném zařízení: bridge/VLAN ano (přebírá MAC portu), dva fyzické porty ne
+        $port = $this->mac();
+        DB::table('ifaces')->insert(['type' => 2, 'name' => 'ether2', 'device_id' => $a['device'], 'mac' => $port]);
+        $this->as()->post(route('ifaces.store'), ['device_id' => $a['device'], 'type' => 5, 'name' => 'vlan10', 'mac' => $port])->assertSessionHasNoErrors();
+        $this->as()->post(route('ifaces.store'), ['device_id' => $a['device'], 'type' => 4, 'name' => 'bridge2', 'mac' => $port])->assertSessionHasNoErrors();
+        $this->as()->post(route('ifaces.store'), ['device_id' => $a['device'], 'type' => 2, 'name' => 'ether3', 'mac' => $port])
+            ->assertSessionHasErrors(['mac' => 'Tato MAC adresa je již použita.']);
+
+        // na jiném zařízení ne — při založení ani při změně MAC
+        $c = $this->device();
+        $this->as()->post(route('ifaces.store'), ['device_id' => $c['device'], 'type' => 2, 'name' => 'x', 'mac' => $mac])
+            ->assertSessionHasErrors(['mac' => 'Tato MAC adresa je již použita.']);
+        $own = (int) DB::table('ifaces')->insertGetId(['type' => 2, 'name' => 'e', 'device_id' => $c['device'], 'mac' => $this->mac()]);
+        $this->as()->put(route('ifaces.update', $own), ['name' => 'e', 'mac' => $mac])
+            ->assertSessionHasErrors(['mac' => 'Tato MAC adresa je již použita.']);
+    }
+
     public function test_uprava_chyby(): void
     {
         $x = $this->device();
