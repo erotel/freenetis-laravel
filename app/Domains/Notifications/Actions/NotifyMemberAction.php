@@ -4,15 +4,19 @@ namespace App\Domains\Notifications\Actions;
 
 use App\Domains\Audit\AuditLogger;
 use App\Domains\Notifications\Repositories\RedirectionRepository;
+use App\Domains\Notifications\Support\MemberPlaceholders;
 use App\Domains\Notifications\Support\NotificationResult;
 use App\Domains\Notifications\Support\Outbox;
+use App\Domains\Notifications\Support\PaymentQrEmbed;
+use App\Models\Message;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Upozornění jednoho člena zprávou (karta člena): přesměrování všech jeho IP
  * (aktivace upsertem / deaktivace), e-mail a SMS na jeho kontakty. Whitelist
- * se tu NEuplatňuje a text jde doslova (bez {comment}) — na rozdíl od
- * hromadného {@see NotifyMembersAction}. Oprávnění kontroluje volající.
+ * se tu NEuplatňuje (na rozdíl od hromadného {@see NotifyMembersAction}).
+ * {comment} a členské placeholdery ({balance}, {variable_symbol},
+ * {payment_qr}…) se dosadí jako hromadně. Oprávnění kontroluje volající.
  */
 class NotifyMemberAction
 {
@@ -20,8 +24,11 @@ class NotifyMemberAction
     public const KEEP       = 2;
     public const DEACTIVATE = 3;
 
-    public function __construct(private RedirectionRepository $redirects)
-    {
+    public function __construct(
+        private RedirectionRepository $redirects,
+        private MemberPlaceholders $placeholders,
+        private PaymentQrEmbed $qr,
+    ) {
     }
 
     public function handle(int $memberId, object $message, string $comment, int $redirection, int $email, int $sms, ?int $userId): NotificationResult
@@ -37,11 +44,24 @@ class NotifyMemberAction
             }
         }
 
+        $vars = null;
+        $render = function (string $text, bool $html) use ($memberId, $comment, &$vars): string {
+            $text = str_replace('{comment}', $comment, $text);
+            if (!MemberPlaceholders::usedIn($text)) {
+                return $text;
+            }
+            return Message::substitute($text, $vars ??= $this->placeholders->forMember($memberId), $html);
+        };
+
         if ($email === self::ACTIVATE && $message->email_text) {
+            [$body, $png] = $this->qr->embed($render($message->email_text, true), $memberId);
             foreach ($this->redirects->contacts([$memberId], Outbox::CONTACT_EMAIL) as $to) {
-                DB::table('email_queues')->insert([
-                    'from' => Outbox::from(), 'to' => $to, 'subject' => Outbox::subject($message->name), 'body' => $message->email_text, 'state' => 0,
+                $id = (int) DB::table('email_queues')->insertGetId([
+                    'from' => Outbox::from(), 'to' => $to, 'subject' => Outbox::subject($message->name), 'body' => $body, 'state' => 0,
                 ]);
+                if ($png !== null) {
+                    $this->qr->attach($id, $png);
+                }
                 $result->emails++;
             }
         }
@@ -49,9 +69,10 @@ class NotifyMemberAction
         if ($sms === self::ACTIVATE && $message->sms_text && ($gateway = Outbox::smsGateway())) {
             $phones = $this->redirects->contacts([$memberId], Outbox::CONTACT_PHONE);
             $now    = now()->format('Y-m-d H:i:s');
-            DB::transaction(function () use ($phones, $message, $userId, $now, $gateway, $result) {
+            $text   = str_replace(PaymentQrEmbed::PLACEHOLDER, '', $render($message->sms_text, false));
+            DB::transaction(function () use ($phones, $text, $userId, $now, $gateway, $result) {
                 foreach ($phones as $phone) {
-                    DB::table('sms_messages')->insert(Outbox::smsRow($userId, $now, $message->sms_text, $phone, $gateway));
+                    DB::table('sms_messages')->insert(Outbox::smsRow($userId, $now, $text, $phone, $gateway));
                     $result->sms++;
                 }
             });

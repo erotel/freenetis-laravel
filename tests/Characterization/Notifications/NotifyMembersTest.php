@@ -15,8 +15,9 @@ use Tests\DatabaseTestCase;
  * přesměrování IP (aktivace / ponechat / deaktivace), e-mail, SMS, audit, hlášky.
  *
  * Rozdíly zachycené testem: hromadně se respektuje whitelist (kromě zpráv
- * ignore_whitelist) a {comment} se dosadí do e-mailu/SMS; jednotlivě ne —
- * whitelist se ignoruje a text jde doslova (e-mail navíc bez access_time).
+ * ignore_whitelist); jednotlivě se whitelist ignoruje (e-mail navíc bez
+ * access_time). {comment} i členské placeholdery ({balance}, {payment_qr}…)
+ * se dosazují v obou případech.
  */
 class NotifyMembersTest extends DatabaseTestCase
 {
@@ -91,9 +92,9 @@ class NotifyMembersTest extends DatabaseTestCase
         $r = DB::table('messages_ip_addresses')->where('message_id', $this->messageId)->where('ip_address_id', $x['ips'][0])->first();
         $this->assertSame([$this->adminId, 'v pondělí'], [(int) $r->user_id, $r->comment]);
         $mail = DB::table('email_queues')->where('to', $x['email'])->first();
-        $this->assertSame(['CHAR :: Char výluka', 'Výluka {comment}', 'noc@example.invalid'], [$mail->subject, $mail->body, $mail->from], 'jednotlivě bez dosazení');
+        $this->assertSame(['CHAR :: Char výluka', 'Výluka v pondělí', 'noc@example.invalid'], [$mail->subject, $mail->body, $mail->from], 'jednotlivě s {comment}');
         $sms = DB::table('sms_messages')->where('receiver', $x['phone'])->first();
-        $this->assertSame(['SMS {comment}', '+420700000000', 2, 1, 1, $this->adminId], [$sms->text, $sms->sender, (int) $sms->driver, (int) $sms->type, (int) $sms->state, (int) $sms->user_id]);
+        $this->assertSame(['SMS v pondělí', '+420700000000', 2, 1, 1, $this->adminId], [$sms->text, $sms->sender, (int) $sms->driver, (int) $sms->type, (int) $sms->state, (int) $sms->user_id]);
         $audit = DB::table('audit_logs')->where('auditable_type', 'messages_ip_addresses')->where('auditable_id', $x['member'])->where('action', 'notified')->first();
         $this->assertSame(['member_id' => $x['member'], 'redir_activated' => 2, 'redir_deactivated' => 0], json_decode($audit->new_values, true));
 
@@ -119,6 +120,33 @@ class NotifyMembersTest extends DatabaseTestCase
         $this->as()->post(route('notifications.member.notify', $x['member']), ['message_id' => $this->messageId])->assertSessionHas('success', 'Žádná akce nebyla provedena.');
         $this->as()->post(route('notifications.member.notify', 999999999), ['message_id' => $this->messageId])->assertNotFound();
         $this->as()->get(route('notifications.member', $x['member']))->assertOk()->assertViewHas('messages', fn ($m) => $m->has($this->messageId));
+    }
+
+    public function test_jednotlive_personalizace_kredit_vs_qr(): void
+    {
+        $x = $this->member(0);
+        $acc = (int) DB::table('accounts')->insertGetId(['member_id' => $x['member'], 'account_attribute_id' => \App\Domains\Billing\Support\AccountAttribute::CREDIT,
+            'balance' => -99, 'comment' => '']);
+        DB::table('variable_symbols')->insert(['account_id' => $acc, 'variable_symbol' => '7700333']);
+        $qr = $this->mock(\App\Domains\Billing\Documents\PaymentQrService::class);
+        $qr->shouldReceive('paymentInfoForMember')->andReturn(['iban' => 'CZ00', 'account_number' => '1/0100', 'amount' => 300.0, 'vs' => '7700333', 'spayd' => 'SPD']);
+        $qr->shouldReceive('pngBytesForMember')->andReturn('PNG1');
+        DB::table('messages')->where('id', $this->messageId)->update([
+            'email_text' => 'Kredit {balance}, VS {variable_symbol}, {payment_amount} ({comment}){payment_qr}',
+            'sms_text'   => 'Kredit {balance} VS {variable_symbol}{payment_qr}',
+        ]);
+
+        $this->as()->post(route('notifications.member.notify', $x['member']), ['message_id' => $this->messageId, 'comment' => 'do pátku',
+            'redirection' => self::KEEP, 'email' => self::ACTIVATE, 'sms' => self::ACTIVATE])
+            ->assertSessionHas('success', 'Odesláno 1 e-mailů. Odesláno 1 SMS.');
+
+        $mail = DB::table('email_queues')->where('to', $x['email'])->first();
+        $this->assertSame('Kredit -99,00, VS 7700333, 300,00 (do pátku)'
+            . '<img src="cid:payment_qr.png" alt="QR platba" width="200" height="200" style="width:200px;height:200px">', $mail->body);
+        $att = DB::table('email_queue_attachments')->where('email_queue_id', $mail->id)->first();
+        $this->assertSame('PNG1', file_get_contents($att->path));
+        @unlink($att->path);
+        $this->assertSame('Kredit -99,00 VS 7700333', DB::table('sms_messages')->where('receiver', $x['phone'])->value('text'));
     }
 
     // ── hromadně ─────────────────────────────────────────────────────────────
