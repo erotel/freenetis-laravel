@@ -65,7 +65,7 @@
         <div class="m-form-group">
             <label class="m-form-label" for="reg-birthday">Datum narození <span style="color:#c0392b">*</span></label>
             <input class="m-form-input" type="date" id="reg-birthday" name="birthday" value="{{ old('birthday') }}"
-                   max="{{ now()->subYears(18)->format('Y-m-d') }}">
+                   max="{{ now()->subYears(18)->format('Y-m-d') }}" min="1900-01-01" placeholder="DD.MM.RRRR">
             <div class="m-form-hint" id="reg-birthday-hint" style="display:none;color:#c0392b">Registrace je možná až od 18 let.</div>
             @error('birthday') <div class="m-form-hint" style="color:#c0392b">{{ $message }}</div> @enderror
         </div>
@@ -238,8 +238,17 @@ document.addEventListener('DOMContentLoaded', function() {
     function checkAge() {
         const orgChecked = document.querySelector('input[name="registration_type"]:checked');
         const isOrg = orgChecked && orgChecked.value === '3';
-        const val = (bday.value || '').slice(0, 10);
-        const tooYoung = !isOrg && val && val > cutoff;
+        // Bez nativního výběru data (některé mobily) je hodnota text „21.02.1976" —
+        // porovnávat jen převedené na RRRR-MM-DD, ne jako řetězec.
+        const raw = (bday.value || '').trim();
+        let val = '';
+        let m;
+        if ((m = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/))) {
+            val = raw;
+        } else if ((m = raw.match(/^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})$/))) {
+            val = m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+        }
+        const tooYoung = !isOrg && val !== '' && val > cutoff;
         hint.style.display = tooYoung ? '' : 'none';
         bday.setCustomValidity(tooYoung ? 'Registrace je možná až od 18 let.' : '');
     }

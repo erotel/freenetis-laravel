@@ -27,12 +27,15 @@ class RegistrationController extends Controller
 
         $isOrg = (int) $request->input('registration_type') === 3;
 
+        // Mobil bez nativního výběru data pošle text „21.02.1976" → převést na
+        // Y-m-d (jinak by šel do DB neplatný formát). Neplatné datum zůstane
+        // a odmítne ho date_format.
+        $request->merge(['birthday' => self::normalizeDate((string) $request->input('birthday'))]);
+
         // 18+ kontrola pouze pro fyzické osoby (typ 17/18); organizace
         // mají jako "datum narození" reálně datum vzniku, omezení neplatí.
-        $birthdayRules = ['required', 'date'];
-        if (!$isOrg) {
-            $birthdayRules[] = 'before_or_equal:' . now()->subYears(18)->toDateString();
-        }
+        $birthdayRules = ['required', 'date_format:Y-m-d', 'after_or_equal:1900-01-01',
+            'before_or_equal:' . ($isOrg ? now() : now()->subYears(18))->toDateString()];
 
         $validated = $request->validate([
             'registration_type'           => 'required|in:3,17,18',
@@ -52,7 +55,9 @@ class RegistrationController extends Controller
         ], [
             'organization_identifier.regex'     => 'IČO nesmí obsahovat email ani mezery — zadejte pouze číslo IČO.',
             'vat_organization_identifier.regex' => 'DIČ nesmí obsahovat email ani mezery — zadejte pouze DIČ (např. CZ12345678).',
-            'birthday.before_or_equal'          => 'Registrace je možná až od 18 let.',
+            'birthday.before_or_equal'          => $isOrg ? 'Datum vzniku nemůže být v budoucnosti.' : 'Registrace je možná až od 18 let.',
+            'birthday.date_format'              => 'Zadejte datum narození ve tvaru DD.MM.RRRR.',
+            'birthday.after_or_equal'           => 'Zadejte platné datum narození.',
             'login.regex'                       => 'Login může obsahovat jen písmena bez diakritiky, číslice a znaky . _ -',
             'phone.regex'                       => 'Telefon zadejte jen číslicemi (mezery a úvodní + jsou povolené).',
         ]);
@@ -60,6 +65,16 @@ class RegistrationController extends Controller
         $register->handle($validated);
 
         return redirect()->route('registration.success');
+    }
+
+    /** „21.02.1976" / „3. 7. 1985" → „1976-02-21"; ISO a cokoli jiného beze změny (jen trim). */
+    private static function normalizeDate(string $value): string
+    {
+        $value = trim($value);
+        if (preg_match('/^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})$/', $value, $m) && checkdate((int) $m[2], (int) $m[1], (int) $m[3])) {
+            return sprintf('%04d-%02d-%02d', $m[3], $m[2], $m[1]);
+        }
+        return $value;
     }
 
     public function success()

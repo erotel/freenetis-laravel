@@ -104,6 +104,26 @@ class SelfRegistrationTest extends DatabaseTestCase
         $this->assertSame([17, null], [(int) $m->type, $m->entrance_date]);
     }
 
+    public function test_datum_narozeni_ve_formatu_dd_mm_rrrr(): void
+    {
+        // mobil bez nativního výběru data posílá text „21.02.1976" (JS i server ho dřív porovnávaly jako řetězec)
+        $this->withoutMiddleware(\Illuminate\Routing\Middleware\ThrottleRequests::class);
+        $this->post(route('registration.store'), $this->data(['birthday' => '21.02.1976']))->assertRedirect(route('registration.success'));
+        $this->assertSame('1976-02-21', $this->user()->birthday);
+        $this->tag .= 'b';
+        $this->post(route('registration.store'), $this->data(['birthday' => ' 3. 7. 1985 ']))->assertRedirect(route('registration.success'));
+        $this->assertSame('1985-07-03', $this->user()->birthday);
+
+        foreach (['01/02/2000', '2000-01-01 23:59', '31.02.1990', 'zítra'] as $bad) {
+            $this->post(route('registration.store'), $this->data(['birthday' => $bad]))
+                ->assertSessionHasErrors(['birthday' => 'Zadejte datum narození ve tvaru DD.MM.RRRR.']);
+        }
+        $this->post(route('registration.store'), $this->data(['birthday' => '01.01.1899']))
+            ->assertSessionHasErrors(['birthday' => 'Zadejte platné datum narození.']);
+        $this->post(route('registration.store'), $this->data(['birthday' => now()->subYears(18)->addDay()->format('d.m.Y')]))
+            ->assertSessionHasErrors(['birthday' => 'Registrace je možná až od 18 let.']);
+    }
+
     public function test_validace(): void
     {
         $this->post(route('registration.store'), $this->data(['birthday' => now()->subYears(17)->toDateString()]))
