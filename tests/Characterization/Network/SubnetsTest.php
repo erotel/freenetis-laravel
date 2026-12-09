@@ -165,10 +165,21 @@ class SubnetsTest extends CatalogTestCase
         $this->assertSame(['255.255.255.128', 1], [$this->row($id)['netmask'], $this->row($id)['dhcp_expired']], 'jiný rozsah DHCP podsítě → ke stažení');
 
         $empty = $this->subnet(['network_address' => "{$this->net}.128", 'netmask' => '255.255.255.128']);
-        DB::table('connection_requests')->insert(['subnet_id' => $empty, 'member_id' => 1, 'created_at' => now()]);
+        $pending  = (int) DB::table('connection_requests')->insertGetId(['subnet_id' => $empty, 'member_id' => 1, 'state' => 0, 'ip_address' => "{$this->net}.130", 'created_at' => now()]);
+        $approved = (int) DB::table('connection_requests')->insertGetId(['subnet_id' => $empty, 'member_id' => 1, 'state' => 2, 'ip_address' => "{$this->net}.131", 'created_at' => now()]);
+        $rejected = (int) DB::table('connection_requests')->insertGetId(['subnet_id' => $empty, 'member_id' => 1, 'state' => 1, 'ip_address' => "{$this->net}.132", 'created_at' => now()]);
         $this->as()->from(route('subnets.show', $empty))->delete(route('subnets.destroy', $empty))
-            ->assertSessionHas('error', 'Subnet nelze smazat, odkazuje na něj 1 žádostí o připojení.');
-        $this->assertTrue(DB::table('connection_requests')->where('subnet_id', $empty)->exists());
+            ->assertSessionHas('error', 'Subnet nelze smazat, čeká na něm 1 nevyřízená žádost o připojení.');
+        $this->assertSame(3, DB::table('connection_requests')->where('subnet_id', $empty)->count(), 'nic se nesmazalo ani neodpojilo');
+
+        // vyřízené žádosti (schválené/zamítnuté) smazání neblokují — zůstanou v historii bez odkazu na podsíť
+        DB::table('connection_requests')->where('id', $pending)->update(['state' => 2]);
+        $this->as()->delete(route('subnets.destroy', $empty))->assertRedirect(route('subnets.index'))->assertSessionHas('success', 'Subnet byl úspěšně smazán.');
+        $this->assertFalse(DB::table('subnets')->where('id', $empty)->exists());
+        $rows = DB::table('connection_requests')->whereIn('id', [$pending, $approved, $rejected])->get(['subnet_id', 'ip_address']);
+        $this->assertSame(3, $rows->count(), 'žádosti zůstaly (kaskáda je nesmazala)');
+        $this->assertSame([null], $rows->pluck('subnet_id')->unique()->values()->all());
+        $this->assertSame("{$this->net}.131", DB::table('connection_requests')->where('id', $approved)->value('ip_address'));
 
         $this->as()->get(route('subnets.index', ['filters' => [['active' => 1, 'field' => 'vlan', 'op' => 'contains', 'value' => 'x']]]))->assertOk();
     }

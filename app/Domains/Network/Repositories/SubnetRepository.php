@@ -63,9 +63,11 @@ class SubnetRepository
         return $subnet->ipAddresses()->exists();
     }
 
-    public function connectionRequestCount(Subnet $subnet): int
+    /** Nevyřízené (čekající) žádosti o připojení v podsíti — ty smazání blokují. */
+    public function pendingConnectionRequestCount(Subnet $subnet): int
     {
-        return DB::table('connection_requests')->where('subnet_id', $subnet->id)->count();
+        return DB::table('connection_requests')->where('subnet_id', $subnet->id)
+            ->where('state', \App\Models\ConnectionRequest::STATE_UNDECIDED)->count();
     }
 
     /** IP adresy podsítě, které by s jinou sítí / maskou ležely mimo ni. @return string[] */
@@ -76,8 +78,16 @@ class SubnetRepository
             ->orderByRaw('INET_ATON(ip_address)')->pluck('ip_address')->all();
     }
 
+    /**
+     * Smaže podsíť. Vyřízené žádosti o připojení (FK subnet_id má ON DELETE
+     * CASCADE) se předem odpojí, aby kaskáda nesmazala historii — IP adresa
+     * žádosti zůstane jako text.
+     */
     public function delete(Subnet $subnet): void
     {
-        $subnet->delete();
+        DB::transaction(function () use ($subnet) {
+            DB::table('connection_requests')->where('subnet_id', $subnet->id)->update(['subnet_id' => null]);
+            $subnet->delete();
+        });
     }
 }

@@ -169,9 +169,11 @@ class SubnetController extends Controller
             session()->flash('error', 'Subnet nelze smazat, obsahuje IP adresy.');
             return redirect()->back();
         }
-        // smazání by kaskádou (FK) smazalo i žádosti o připojení
-        if ($count = $this->subnets->connectionRequestCount($subnet)) {
-            session()->flash('error', "Subnet nelze smazat, odkazuje na něj {$count} žádostí o připojení.");
+        // čekající žádost by po smazání ztratila podsíť (IP pro RADIUS/DHCP) — nejdřív vyřídit;
+        // vyřízené žádosti se při mazání jen odpojí (zůstanou v historii)
+        if ($count = $this->subnets->pendingConnectionRequestCount($subnet)) {
+            $label = $count === 1 ? '1 nevyřízená žádost' : "{$count} nevyřízených žádostí";
+            session()->flash('error', "Subnet nelze smazat, čeká na něm {$label} o připojení.");
             return redirect()->back();
         }
 
