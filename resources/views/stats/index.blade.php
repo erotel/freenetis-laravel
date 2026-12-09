@@ -51,6 +51,35 @@
         <div class="chart-wrap"><canvas id="chartFees"></canvas></div>
     </div>
 
+    {{-- 5. Kredit ke konci měsíce --}}
+    <div class="m-card stat-card" style="grid-column:1/-1">
+        <h3>Součet kreditů ke konci měsíce (Kč)</h3>
+        @if($credits->isEmpty())
+            <div style="color:var(--fn-text-muted)">Zatím žádný snímek — první se uloží 1. dne příštího měsíce v 00:01 (stav k poslednímu dni měsíce po posledním načtení z banky).</div>
+        @else
+        <table class="m-table" style="margin:0">
+            <thead><tr>
+                <th style="text-align:left">Ke dni</th>
+                <th style="text-align:right">Zákazníci</th><th style="text-align:right">počet</th>
+                <th style="text-align:right">Členové</th><th style="text-align:right">počet</th>
+                <th style="text-align:right">Celkem</th>
+            </tr></thead>
+            <tbody>
+            @foreach($credits as $c)
+            <tr>
+                <td style="text-align:left">{{ \Carbon\Carbon::parse($c->snapshot_date)->format('d.m.Y') }}</td>
+                <td style="text-align:right;font-family:monospace">{{ number_format((float) $c->customers_credit, 2, ',', ' ') }}</td>
+                <td style="text-align:right;color:var(--fn-text-muted)">{{ $c->customers_count }}</td>
+                <td style="text-align:right;font-family:monospace">{{ number_format((float) $c->members_credit, 2, ',', ' ') }}</td>
+                <td style="text-align:right;color:var(--fn-text-muted)">{{ $c->members_count }}</td>
+                <td style="text-align:right;font-family:monospace;font-weight:600">{{ number_format((float) $c->customers_credit + (float) $c->members_credit, 2, ',', ' ') }}</td>
+            </tr>
+            @endforeach
+            </tbody>
+        </table>
+        @endif
+    </div>
+
 </div>
 </div>
 

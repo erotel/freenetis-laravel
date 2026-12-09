@@ -544,6 +544,23 @@
                 "PRIMARY": "unique (id)"
             }
         },
+        "credit_snapshots": {
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "id": "bigint(20) unsigned | not null | default ∅ | auto_increment | -",
+                "snapshot_date": "date | not null | default ∅ | - | -",
+                "customers_credit": "decimal(14,2) | not null | default ∅ | - | -",
+                "customers_count": "int(10) unsigned | not null | default ∅ | - | -",
+                "members_credit": "decimal(14,2) | not null | default ∅ | - | -",
+                "members_count": "int(10) unsigned | not null | default ∅ | - | -",
+                "created_at": "timestamp | null | default NULL | - | -"
+            },
+            "indexes": {
+                "credit_snapshots_snapshot_date_unique": "unique (snapshot_date)",
+                "PRIMARY": "unique (id)"
+            }
+        },
         "devices": {
             "engine": "InnoDB",
             "collation": "utf8mb3_czech_ci",

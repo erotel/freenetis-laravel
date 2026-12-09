@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Cache;
 /** Statistiky členství, plateb a cashflow; dotazy v doménách Members a Billing. */
 class StatsController extends Controller
 {
-    public function index(MembershipStatsQuery $membership, PaymentStatsQuery $payments)
+    public function index(MembershipStatsQuery $membership, PaymentStatsQuery $payments, \App\Domains\Billing\Repositories\CreditSnapshotRepository $credits)
     {
         if (!$this->aclCheck('view_all', 'Stats_Controller', 'members_growth')) {
             abort(403);
@@ -29,6 +29,7 @@ class StatsController extends Controller
             'payData'    => $payments->payments($year, $payMonths),
             'feeData'    => $payments->fees($year, $payMonths),
             'year'       => $year,
+            'credits'    => $credits->latest(24),
         ]);
     }
 

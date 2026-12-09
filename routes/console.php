@@ -24,6 +24,9 @@ Schedule::command('sms:send')->everyMinute();
 // Export invoices + refunds to Pohoda XML on the 1st of each month at 06:00
 Schedule::command('pohoda:export-monthly')->monthlyOn(1, '06:00');
 
+// Součet kreditů zákazníků/členů k ultimu: po posledním importu z banky (23:55), před srážkou (00:03).
+Schedule::command('stats:credit-snapshot')->monthlyOn(1, '00:01');
+
 // Deduct member/entrance/device fees daily at 00:03 (skips unless today matches deduct_day)
 Schedule::command('fees:deduct')->dailyAt('00:03')->withoutOverlapping(60);
 
