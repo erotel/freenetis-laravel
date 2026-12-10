@@ -248,7 +248,9 @@ class DeviceWriteTest extends DatabaseTestCase
         $this->assertFalse(DB::table('allowed_subnets')->where('member_id', $this->memberId)->where('subnet_id', $this->subnetId)->exists());
 
         $audit = DB::table('audit_logs')->where('auditable_type', 'members')->where('auditable_id', $this->memberId)->where('action', 'device_removed')->first();
-        $this->assertSame(['device_id' => (int) $d->id, 'device_name' => 'char-dev-' . $this->tag, 'ip_adresy' => ['10.250.12.10']], json_decode($audit->old_values, true));
+        // MAC rozhraní (bez prázdných) s názvem rozhraní — po smazání se jinak nedohledá
+        $this->assertSame(['device_id' => (int) $d->id, 'device_name' => 'char-dev-' . $this->tag, 'ip_adresy' => ['10.250.12.10'],
+            'mac_adresy' => [$this->mac(1) . ' (ether1)']], json_decode($audit->old_values, true));
 
         $this->as()->delete(route('devices.destroy', 999999999))->assertNotFound();
     }

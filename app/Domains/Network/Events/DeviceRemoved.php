@@ -12,6 +12,7 @@ class DeviceRemoved
     /**
      * @param string[] $removedIps IPv4 adresy, které zařízení mělo
      * @param int[]    $subnetIds  podsítě těchto IP
+     * @param string[] $removedMacs MAC rozhraní ve tvaru „MAC (rozhraní)“
      */
     public function __construct(
         public readonly int $deviceId,
@@ -20,6 +21,7 @@ class DeviceRemoved
         public readonly ?int $memberId,
         public readonly array $removedIps,
         public readonly array $subnetIds,
+        public readonly array $removedMacs = [],
     ) {
     }
 }

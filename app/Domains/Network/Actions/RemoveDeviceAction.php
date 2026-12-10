@@ -25,7 +25,9 @@ class RemoveDeviceAction
         // Podsítě a IP zjistit předem — po hromadném smazání už nejsou.
         $subnetIds = [];
         $ips       = [];
+        $macs      = [];
         foreach ($device->ifaces as $iface) {
+            if ($iface->mac) $macs[] = $iface->mac . ($iface->name ? " ({$iface->name})" : '');
             foreach ($iface->ipAddresses as $ip) {
                 if ($ip->subnet_id) $subnetIds[$ip->subnet_id] = true;
                 if ($ip->ip_address) $ips[] = $ip->ip_address;
@@ -33,7 +35,7 @@ class RemoveDeviceAction
         }
 
         $event = new DeviceRemoved($deviceId, (string) $device->name, (int) $device->user_id,
-            $device->user?->member_id, $ips, array_keys($subnetIds));
+            $device->user?->member_id, $ips, array_keys($subnetIds), $macs);
 
         $this->devices->delete($device);
         event($event);
