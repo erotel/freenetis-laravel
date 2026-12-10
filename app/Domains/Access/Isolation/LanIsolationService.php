@@ -21,7 +21,8 @@ use InvalidArgumentException;
  * klient↔klient (client isolation na AP řeší jen L2, router by jinak routoval).
  *
  * Enforcement generuje router sám z DHCP exportu (Access\Actions\ExportDhcpConfigAction),
- * jen pro zařízení v lan_isolation_devices. Router ho stahuje každých 5 min,
+ * jen pro zařízení se zapnutým přepínačem „Izolace klientů“ (devices.lan_isolation).
+ * Zákaznické segmenty = DHCP podsítě, kde má router IP s příznakem brána. Router ho stahuje každých 5 min,
  * takže změna se projeví po označení dotčených subnetů jako změněných
  * (dhcp_expired / dhcp_changed_at).
  *
@@ -143,9 +144,59 @@ class LanIsolationService
         return in_array($memberId, $this->infraMemberIds(), true);
     }
 
+    /** Přepínač „Izolace klientů“ u zařízení (devices.lan_isolation). */
     public function isEnabledForDevice(int $deviceId): bool
     {
-        return in_array($deviceId, self::idList((string) Setting::get('lan_isolation_devices', '')), true);
+        return (bool) DB::table('devices')->where('id', $deviceId)->value('lan_isolation');
+    }
+
+    /**
+     * Zákaznické podsítě, na které izolace na routeru dopadne = DHCP podsítě,
+     * kde má zařízení IP s příznakem brána (uplinky bez brány se neizolují).
+     *
+     * @param array $servers výstup Access\Dhcp\DhcpServerBuilder::build
+     * @return string[] CIDR
+     */
+    public function customerSubnets(array $servers): array
+    {
+        return array_values(array_unique(array_column($servers, 'cidr')));
+    }
+
+    /**
+     * Stav izolace pro kartu zařízení: null = vypnuto; jinak zákaznické
+     * podsítě (prázdné = izolace nic nefiltruje — chybí brána) a relay režim
+     * (relay MK neroutuje → izolace se negeneruje).
+     *
+     * @return ?array{subnets: string[], relay: bool}
+     */
+    public function statusForDevice(\App\Models\Device $device): ?array
+    {
+        if (!$device->lan_isolation) {
+            return null;
+        }
+        $servers = app(\App\Domains\Access\Dhcp\DhcpServerBuilder::class)->build($device);
+
+        return [
+            'subnets' => $this->customerSubnets($servers),
+            'relay'   => app(\App\Domains\Access\Dhcp\DhcpDeviceSettings::class)->relayInterface((int) $device->id) !== null,
+        ];
+    }
+
+    /**
+     * Změna přepínače u zařízení → jeho DHCP podsítě označit jako změněné,
+     * router si při dalším stažení exportu vezme novou konfiguraci (nebo úklid).
+     */
+    public function expireSubnetsForDevice(int $deviceId): int
+    {
+        $ids = DB::table('ip_addresses as ip')
+            ->join('ifaces as i', 'i.id', '=', 'ip.iface_id')
+            ->where('i.device_id', $deviceId)
+            ->whereNotNull('ip.subnet_id')
+            ->distinct()
+            ->pluck('ip.subnet_id')
+            ->all();
+
+        return $this->expire($ids);
     }
 
     /**
@@ -192,7 +243,7 @@ class LanIsolationService
 
         // Address-listy: list => [adresy]
         $lists = [
-            self::PREFIX . '-customers' => array_values(array_unique(array_column($servers, 'cidr'))),
+            self::PREFIX . '-customers' => $this->customerSubnets($servers),
             self::PREFIX . '-public'    => $this->publicDestinations(),
         ];
 

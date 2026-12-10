@@ -238,12 +238,12 @@ class SettingsTest extends DatabaseTestCase
 
     public function test_sit_a_izolace_lan(): void
     {
-        foreach (['lan_isolation_devices' => '', 'lan_isolation_network' => '10.133.0.0/16', 'lan_isolation_public' => '', 'lan_isolation_infra_members' => ''] as $k => $val) {
+        foreach (['lan_isolation_network' => '10.133.0.0/16', 'lan_isolation_public' => '', 'lan_isolation_infra_members' => ''] as $k => $val) {
             Setting::set($k, $val);
         }
         $dhcpSubnet = (int) DB::table('subnets')->insertGetId(['name' => 'char', 'network_address' => '10.253.1.0', 'netmask' => '255.255.255.0', 'dhcp' => 1, 'dhcp_expired' => 0]);
 
-        $base = ['lan_isolation_network' => '10.133.0.0/16', 'lan_isolation_public' => '', 'lan_isolation_devices' => '', 'lan_isolation_infra_members' => ''];
+        $base = ['lan_isolation_network' => '10.133.0.0/16', 'lan_isolation_public' => '', 'lan_isolation_infra_members' => ''];
         $this->save('settings.update-network', $base + ['redirection_enabled' => '1', 'pppoe_enabled' => 'on', 'address_ranges' => '10.0.0.0/8',
             'ipv6_prefix' => '2a07:9c0', 'allowed_subnets_default_count' => '3x', 'dhcp_relay_map' => "12=ether2\r\n\r\nbez-rovnitka\n 13 = vlan5 "])
             ->assertRedirect(route('settings.index', ['tab' => 'network']))->assertSessionHas('success', 'Nastavení sítě bylo uloženo.');
@@ -253,17 +253,16 @@ class SettingsTest extends DatabaseTestCase
         $this->assertSame(0, (int) DB::table('subnets')->where('id', $dhcpSubnet)->value('dhcp_expired'), 'izolace beze změny → bez expirace');
 
         $this->save('settings.update-network', ['lan_isolation_network' => '', 'lan_isolation_public' => '10.133.37.37, 8.8.8.0/24 10.133.37.37',
-            'lan_isolation_devices' => "5, 7;5\n0", 'lan_isolation_infra_members' => '2748']);
-        $this->assertSame(['5' . "\n" . '7', '10.133.0.0/16', "10.133.37.37\n8.8.8.0/24", '2748'], array_map(fn ($k) => Setting::get($k),
-            ['lan_isolation_devices', 'lan_isolation_network', 'lan_isolation_public', 'lan_isolation_infra_members']));
+            'lan_isolation_infra_members' => "2748, 7;2748\n0"]);
+        $this->assertSame(['10.133.0.0/16', "10.133.37.37\n8.8.8.0/24", "2748\n7"], array_map(fn ($k) => Setting::get($k),
+            ['lan_isolation_network', 'lan_isolation_public', 'lan_isolation_infra_members']));
         $this->assertSame(1, (int) DB::table('subnets')->where('id', $dhcpSubnet)->value('dhcp_expired'), 'změna izolace → expirace DHCP');
 
         Setting::set('redirection_enabled', 1);
         $this->as()->from(route('settings.index', ['tab' => 'network']))->put(route('settings.update-network'), [
-            'lan_isolation_network' => '10.133.0.1/16', 'lan_isolation_public' => 'x 10.1.1.1/40', 'lan_isolation_devices' => 'a', 'lan_isolation_infra_members' => '1,2',
+            'lan_isolation_network' => '10.133.0.1/16', 'lan_isolation_public' => 'x 10.1.1.1/40', 'lan_isolation_infra_members' => 'a',
         ])->assertRedirect(route('settings.index', ['tab' => 'network']))
-          ->assertSessionHasErrors(['lan_isolation_network', 'lan_isolation_public', 'lan_isolation_devices'])
-          ->assertSessionDoesntHaveErrors('lan_isolation_infra_members');
+          ->assertSessionHasErrors(['lan_isolation_network', 'lan_isolation_public', 'lan_isolation_infra_members']);
         $this->assertSame('1', Setting::get('redirection_enabled'), 'při chybě se nic neuloží');
     }
 

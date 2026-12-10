@@ -8,7 +8,7 @@ use App\Models\Setting;
 /**
  * Nastavení → Síť: přesměrování, sítě, M2M (allowlist, vynucení tokenu),
  * PPPoE, DNS, IPv6, DHCP (lease, relay mapa, výchozí počet podsítí) a izolace
- * klientů od LAN (síť, veřejné služby, výjimky zařízení / infra členové).
+ * klientů od LAN (síť, veřejné služby, infra členové; zapíná se u zařízení).
  */
 class NetworkSettings
 {
@@ -17,10 +17,10 @@ class NetworkSettings
         'ipv6_prefix', 'ipv6_mask', 'connection_request_notify_email',
         'dhcp_lease_time', 'allowed_subnets_default_count', 'dhcp_relay_map',
         'web_interface_require_token', 'pppoe_enabled',
-        'lan_isolation_devices', 'lan_isolation_network', 'lan_isolation_public', 'lan_isolation_infra_members',
+        'lan_isolation_network', 'lan_isolation_public', 'lan_isolation_infra_members',
     ];
 
-    private const LAN_ID_KEYS = ['lan_isolation_devices', 'lan_isolation_infra_members'];
+    private const LAN_ID_KEYS = ['lan_isolation_infra_members'];
 
     public function __construct(private LanIsolationService $lan)
     {
@@ -33,6 +33,17 @@ class NetworkSettings
             $out[$key] = Setting::get($key, '');
         }
         return $out;
+    }
+
+    /**
+     * Zařízení se zapnutou izolací klientů (přehled v Nastavení; zapíná se u zařízení).
+     *
+     * @return \Illuminate\Support\Collection<int, object{id:int,name:string}>
+     */
+    public function lanIsolationDevices(): \Illuminate\Support\Collection
+    {
+        return \Illuminate\Support\Facades\DB::table('devices')
+            ->where('lan_isolation', 1)->orderBy('name')->get(['id', 'name']);
     }
 
     /**
@@ -70,7 +81,6 @@ class NetworkSettings
             array_map('intval', preg_split('/[\s,;]+/', (string) ($input[$key] ?? ''), -1, PREG_SPLIT_NO_EMPTY))
         ))));
         return [[
-            'lan_isolation_devices'       => $idLines('lan_isolation_devices'),
             'lan_isolation_network'       => $network,
             'lan_isolation_public'        => implode("\n", $public),
             'lan_isolation_infra_members' => $idLines('lan_isolation_infra_members'),

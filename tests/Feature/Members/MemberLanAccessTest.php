@@ -29,7 +29,14 @@ class MemberLanAccessTest extends DatabaseTestCase
         Setting::set('lan_isolation_network', '10.133.0.0/16');
         Setting::set('lan_isolation_public', "10.133.37.37\n10.133.37.38");
         Setting::set('lan_isolation_infra_members', '');
-        Setting::set('lan_isolation_devices', '');
+    }
+
+    /** Router se zapnutým přepínačem „Izolace klientů“. */
+    private function isolatedDevice(): int
+    {
+        return (int) DB::table('devices')->insertGetId([
+            'name' => 'char-lan-iso', 'type' => 8, 'user_id' => (int) DB::table('users')->value('id'), 'lan_isolation' => 1,
+        ]);
     }
 
     private function grantAcl(bool $allowLan): void
@@ -106,19 +113,19 @@ class MemberLanAccessTest extends DatabaseTestCase
 
     public function test_relay_rezim_nic(): void
     {
-        Setting::set('lan_isolation_devices', '999999');
-        $this->assertSame('', $this->lan->renderMikrotik(999999, [], 'vlan1010'));
+        $dev = $this->isolatedDevice();
+        $this->assertSame('', $this->lan->renderMikrotik($dev, [], 'vlan1010'));
     }
 
     public function test_zapnute_zarizeni_generuje_izolaci_a_vyjimky_clena(): void
     {
         $row = $this->memberWithDhcpIp();
-        Setting::set('lan_isolation_devices', "999999");
+        $dev = $this->isolatedDevice();
         MemberLanAccess::create(['member_id' => $row->member_id, 'destination' => '10.133.230.0/24']);
         MemberLanAccess::create(['member_id' => $row->member_id, 'destination' => '10.133.139.65']);
 
         $srv = $this->server($row);
-        $out = $this->lan->renderMikrotik(999999, [$srv], null);
+        $out = $this->lan->renderMikrotik($dev, [$srv], null);
         $m   = (int) $row->member_id;
 
         // zákaznické subnety + veřejné služby
@@ -143,21 +150,21 @@ class MemberLanAccessTest extends DatabaseTestCase
     public function test_infrastrukturni_clen_ma_celou_sit(): void
     {
         $row = $this->memberWithDhcpIp();
-        Setting::set('lan_isolation_devices', '999999');
+        $dev = $this->isolatedDevice();
         Setting::set('lan_isolation_infra_members', (string) $row->member_id);
 
-        $out = $this->lan->renderMikrotik(999999, [$this->server($row)], null);
+        $out = $this->lan->renderMikrotik($dev, [$this->server($row)], null);
         $this->assertStringContainsString("add list=\"fn-lan-m{$row->member_id}-dst\" address=10.133.0.0/16", $out);
     }
 
     public function test_clen_bez_ip_na_routeru_nema_pravidlo(): void
     {
         $row = $this->memberWithDhcpIp();
-        Setting::set('lan_isolation_devices', '999999');
+        $dev = $this->isolatedDevice();
         MemberLanAccess::create(['member_id' => $row->member_id, 'destination' => '10.133.230.0/24']);
 
         // Subnet, kde člen nic nemá → žádný list ani pravidlo pro něj.
-        $out = $this->lan->renderMikrotik(999999, [['subnet_id' => -1, 'cidr' => '10.133.250.0/24']], null);
+        $out = $this->lan->renderMikrotik($dev, [['subnet_id' => -1, 'cidr' => '10.133.250.0/24']], null);
         $this->assertStringNotContainsString("fn-lan-m{$row->member_id}", $out);
         $this->assertStringContainsString('comment~"^fn-lan:m"]', $out, 'bez výjimek se smažou všechna per-člen pravidla');
     }
@@ -230,21 +237,18 @@ class MemberLanAccessTest extends DatabaseTestCase
         $user = User::find(1);
 
         $this->actingAs($user)->put(route('settings.update-network'), [
-            'lan_isolation_devices'       => "200, 201",
             'lan_isolation_network'       => '10.133.0.0/16',
             'lan_isolation_public'        => "10.133.37.37\n10.133.230.0/24",
             'lan_isolation_infra_members' => '2748',
         ])->assertSessionHasNoErrors();
-        $this->assertSame("200\n201", Setting::get('lan_isolation_devices'));
         $this->assertSame("10.133.37.37\n10.133.230.0/24", Setting::get('lan_isolation_public'));
-        $this->assertTrue($this->lan->isEnabledForDevice(201));
         $this->assertTrue($this->lan->isInfraMember(2748));
 
         $this->actingAs($user)->put(route('settings.update-network'), [
-            'lan_isolation_devices' => 'abc',
-            'lan_isolation_public'  => '10.133.37.5/24',
-        ])->assertSessionHasErrors(['lan_isolation_devices', 'lan_isolation_public']);
-        $this->assertSame("200\n201", Setting::get('lan_isolation_devices'), 'při chybě se nic neuloží');
+            'lan_isolation_infra_members' => 'abc',
+            'lan_isolation_public'        => '10.133.37.5/24',
+        ])->assertSessionHasErrors(['lan_isolation_infra_members', 'lan_isolation_public']);
+        $this->assertSame("10.133.37.37\n10.133.230.0/24", Setting::get('lan_isolation_public'), 'při chybě se nic neuloží');
     }
 
     public function test_odebrani_vyjimky(): void

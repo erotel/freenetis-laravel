@@ -55,7 +55,6 @@ class DhcpExportTest extends DatabaseTestCase
             'dhcp_relay_map'        => '',
             'dhcp_force_radius'     => '',
             'dhcp_force_tr101'      => '',
-            'lan_isolation_devices' => '',
         ] as $k => $v) {
             Setting::set($k, $v);
         }

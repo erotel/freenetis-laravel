@@ -616,11 +616,15 @@ function addBccRow() {
         klient↔klient se zahodí. Router pravidla převezme z DHCP exportu (každých 5 min).
     </div>
     <div class="m-form-group">
-        <label class="m-form-label">Zapnuto na zařízeních (ID)</label>
-        <textarea class="m-form-input" name="lan_isolation_devices" rows="2" placeholder="200"
-            style="font-family:monospace">{{ old('lan_isolation_devices', $networkSettings['lan_isolation_devices'] ?? '') }}</textarea>
-        <div class="m-form-hint">ID routerů (DHCP exportu), jeden na řádek. Z ostatních se konfigurace izolace při dalším exportu odstraní. Relay DHCP servery se neřeší (neroutují).</div>
-        @error('lan_isolation_devices')<div style="color:#c00;font-size:14px">{{ $message }}</div>@enderror
+        <label class="m-form-label">Zapnuto na zařízeních</label>
+        <div>
+            @forelse($lanIsolationDevices as $d)
+                <a class="m-link" href="{{ route('devices.show', $d->id) }}">{{ $d->name }}</a>@if(!$loop->last), @endif
+            @empty
+                <span style="color:#888">žádné</span>
+            @endforelse
+        </div>
+        <div class="m-form-hint">Zapíná se u zařízení: <em>Upravit zařízení → Izolace klientů</em>. Izolují se DHCP podsítě, kde má router IP s příznakem <strong>brána</strong> (uplinky ne). Relay DHCP servery se neřeší (neroutují).</div>
     </div>
     <div class="m-form-group">
         <label class="m-form-label">Vnitřní síť</label>

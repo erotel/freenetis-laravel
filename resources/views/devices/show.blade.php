@@ -96,6 +96,17 @@
         @if($device->buy_date && $device->buy_date !== '0000-00-00')
         <div class="m-field"><span class="m-field-label">Datum koupě</span><span class="m-field-value">{{ $device->buy_date }}</span></div>
         @endif
+        @if($lanIsolation)
+        <div class="m-field"><span class="m-field-label">Izolace klientů</span><span class="m-field-value">
+            @if($lanIsolation['relay'])
+                <span style="color:#b45309">zapnuto, ale router je v DHCP relay režimu — izolace se negeneruje</span>
+            @elseif(!$lanIsolation['subnets'])
+                <span style="color:#c0392b">zapnuto, ale žádná zákaznická podsíť — chybí IP s příznakem brána v DHCP podsíti, izolace nic nefiltruje</span>
+            @else
+                zapnuto: <span style="font-family:monospace">{{ implode(', ', $lanIsolation['subnets']) }}</span>
+            @endif
+        </span></div>
+        @endif
         @if($device->comment)
         <div class="m-field"><span class="m-field-label">Komentář</span><span class="m-field-value">{{ $device->comment }}</span></div>
         @endif

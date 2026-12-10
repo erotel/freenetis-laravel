@@ -132,6 +132,15 @@
         </div>
     </div>
     <div class="m-form-group">
+        <input type="hidden" name="lan_isolation" value="0">
+        <label style="display:flex;gap:8px;align-items:center;cursor:pointer">
+            <input type="checkbox" name="lan_isolation" value="1" @checked(old('lan_isolation', $device->lan_isolation))>
+            <span class="m-form-label" style="margin:0">Izolace klientů od vnitřní sítě</span>
+        </label>
+        <div class="m-form-hint">Jen u routerů, které stahují DHCP export. Firewall (fn-lan) se aplikuje na DHCP podsítě, kde má router IP s příznakem <strong>brána</strong> — uplinky ne. Router převezme změnu do 5 minut.</div>
+        @error('lan_isolation') <div class="m-form-hint" style="color:#c0392b">{{ $message }}</div> @enderror
+    </div>
+    <div class="m-form-group">
         <label class="m-form-label" for="comment">Komentář</label>
         <textarea class="m-form-input" id="comment" name="comment" rows="3" maxlength="254">{{ old('comment', $device->comment) }}</textarea>
         @error('comment') <div class="m-form-hint" style="color:#c0392b">{{ $message }}</div> @enderror

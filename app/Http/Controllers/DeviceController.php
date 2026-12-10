@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domains\Access\Isolation\LanIsolationService;
 use App\Domains\Members\Repositories\UserRepository;
 use App\Domains\Network\Actions\CreateDeviceAction;
 use App\Domains\Network\Actions\RemoveDeviceAction;
@@ -84,7 +85,7 @@ class DeviceController extends Controller
         ]);
     }
 
-    public function show(int $id, DeviceCardQuery $card)
+    public function show(int $id, DeviceCardQuery $card, LanIsolationService $lan)
     {
         $device = $card->find($id);
         if (!$device) {
@@ -114,6 +115,7 @@ class DeviceController extends Controller
             'engineerUsers'      => $canManageEngineers ? $card->assignableEngineers($device) : collect(),
             'canViewAll'         => $this->can('view_all'),
             'canViewUser'        => $this->aclCheck('view_all', 'Users_Controller', 'users'),
+            'lanIsolation'       => $this->can('view_all') ? $lan->statusForDevice($device) : null,
         ]);
     }
 

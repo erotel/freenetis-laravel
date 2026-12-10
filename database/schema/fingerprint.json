@@ -580,7 +580,8 @@
                 "price": "double | null | default NULL | - | -",
                 "payment_rate": "double | null | default NULL | - | -",
                 "buy_date": "date | null | default NULL | - | -",
-                "comment": "varchar(254) | null | default NULL | - | utf8mb3_czech_ci"
+                "comment": "varchar(254) | null | default NULL | - | utf8mb3_czech_ci",
+                "lan_isolation": "tinyint(1) | not null | default 0 | - | -"
             },
             "indexes": {
                 "address_point_id": "index (address_point_id)",

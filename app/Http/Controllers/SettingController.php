@@ -79,6 +79,7 @@ class SettingController extends Controller
             'usersSettings'        => $system->values(SystemSettings::USERS_KEYS),
             'registrationSettings' => $system->values(SystemSettings::REGISTRATION_KEYS),
             'networkSettings'      => $network->values(),
+            'lanIsolationDevices'  => $network->lanIsolationDevices(),
             'dhcpApiToken'         => $apiTokens['dhcp'],
             'webInterfaceApiToken' => $apiTokens['web_interface'],
             'smsSettings'          => $sms->values(),
@@ -169,7 +170,7 @@ class SettingController extends Controller
     {
         // izolace se validuje dřív, než se cokoliv uloží
         [$lan, $errors] = $network->normalizeLanIsolation($request->only(
-            'lan_isolation_network', 'lan_isolation_public', 'lan_isolation_devices', 'lan_isolation_infra_members'
+            'lan_isolation_network', 'lan_isolation_public', 'lan_isolation_infra_members'
         ));
         if ($errors) {
             return redirect()->route('settings.index', ['tab' => 'network'])->withInput()->withErrors($errors);

@@ -197,6 +197,37 @@ class DeviceWriteTest extends DatabaseTestCase
         $this->as()->put(route('devices.update', $dev), ['member_id' => $this->memberId, 'name' => 'x', 'type' => 8])->assertForbidden();
     }
 
+    public function test_prepinac_izolace_klientu_expiruje_podsite_a_stav_na_karte(): void
+    {
+        $dev   = (int) DB::table('devices')->insertGetId(['name' => 'char-dev-' . $this->tag, 'type' => 8, 'user_id' => $this->userId]);
+        $iface = (int) DB::table('ifaces')->insertGetId(['device_id' => $dev, 'type' => 3, 'name' => 'ether5', 'mac' => $this->mac(5)]);
+        $ipId  = (int) DB::table('ip_addresses')->insertGetId(['iface_id' => $iface, 'subnet_id' => $this->subnetId, 'ip_address' => '10.250.12.1', 'gateway' => 0]);
+        $form  = ['member_id' => $this->memberId, 'name' => 'char-dev-' . $this->tag, 'type' => 8];
+
+        // výchozí vypnuto; bez změny přepínače se podsíť neexpiruje
+        $this->as()->put(route('devices.update', $dev), $form + ['lan_isolation' => '0'])->assertRedirect(route('devices.show', $dev));
+        $this->assertSame([0, 0], [(int) DB::table('devices')->where('id', $dev)->value('lan_isolation'),
+            (int) DB::table('subnets')->where('id', $this->subnetId)->value('dhcp_expired')]);
+        $this->as()->get(route('devices.show', $dev))->assertOk()->assertDontSee('Izolace klientů');
+
+        // zapnutí → podsíť k novému exportu; IP bez brány = varování na kartě
+        $this->as()->put(route('devices.update', $dev), $form + ['lan_isolation' => '1'])->assertSessionHasNoErrors();
+        $this->assertSame(1, (int) DB::table('devices')->where('id', $dev)->value('lan_isolation'));
+        $this->assertSame(1, (int) DB::table('subnets')->where('id', $this->subnetId)->value('dhcp_expired'));
+        $this->as()->get(route('devices.show', $dev))->assertSee('žádná zákaznická podsíť');
+        $this->as()->get(route('devices.edit', $dev))->assertSee('name="lan_isolation" value="1" checked', false);
+
+        // s příznakem brána → zákaznická podsíť na kartě
+        DB::table('ip_addresses')->where('id', $ipId)->update(['gateway' => 1]);
+        $this->as()->get(route('devices.show', $dev))->assertSee('zapnuto:')->assertSee('10.250.12.0/24');
+
+        // vypnutí → znovu expirace (router dostane úklid)
+        DB::table('subnets')->where('id', $this->subnetId)->update(['dhcp_expired' => 0]);
+        $this->as()->put(route('devices.update', $dev), $form + ['lan_isolation' => '0']);
+        $this->assertSame([0, 1], [(int) DB::table('devices')->where('id', $dev)->value('lan_isolation'),
+            (int) DB::table('subnets')->where('id', $this->subnetId)->value('dhcp_expired')]);
+    }
+
     // ── smazání ──────────────────────────────────────────────────────────────
 
     public function test_smazani_kaskada_audit_dhcp_a_povolene_podsite(): void

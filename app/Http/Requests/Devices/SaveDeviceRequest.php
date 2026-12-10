@@ -26,6 +26,8 @@ abstract class SaveDeviceRequest extends FormRequest
             'payment_rate'     => 'nullable|numeric|min:0',
             'buy_date'         => 'nullable|date',
             'comment'          => 'nullable|string|max:254',
+            // přepínač izolace klientů (firewall fn-lan v DHCP exportu routeru)
+            'lan_isolation'    => 'sometimes|boolean',
         ] + self::addressRules();
 
         if ($this->canDevices('view_all', 'login')) {

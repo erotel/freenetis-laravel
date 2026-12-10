@@ -17,9 +17,9 @@ class Device extends Model
     protected $fillable = [
         'user_id', 'address_point_id', 'name', 'type', 'trade_name',
         'operating_system', 'PPPoE_logging_in', 'login', 'password', 'wpa_key',
-        'access_time', 'price', 'payment_rate', 'buy_date', 'comment',
+        'access_time', 'price', 'payment_rate', 'buy_date', 'comment', 'lan_isolation',
     ];
-    protected $casts = ['type' => 'integer'];
+    protected $casts = ['type' => 'integer', 'lan_isolation' => 'boolean'];
 
     /** enum_types.id přístupového bodu (type). Jen u něj má smysl WPA2 klíč. */
     public const AP_TYPE_ID = 66;
