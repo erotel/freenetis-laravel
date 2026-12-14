@@ -38,6 +38,9 @@ class MemberRepository
             $updates['type']          = $type;
             $updates['entrance_date'] = $approvedOn;
             $member->entrance_form_accepted = $approvedOn;   // není fillable
+            if ($type === \App\Helpers\MemberType::REGULAR) {
+                $updates['speed_class_id'] = null;           // řádný člen nemá tarif
+            }
         }
         $member->update($updates);
     }
@@ -48,6 +51,11 @@ class MemberRepository
         $member->type                   = $newType;
         $member->entrance_form_accepted = $approvedOn;
         $member->entrance_date          = $approvedOn;
+        // Řádný člen tarif mít nesmí (jako při úpravě člena) — jinak by FeePolicy
+        // účtovala cenu tarifu místo členského poplatku.
+        if ($newType === \App\Helpers\MemberType::REGULAR) {
+            $member->speed_class_id = null;
+        }
         $member->save();
     }
 

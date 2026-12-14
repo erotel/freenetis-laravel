@@ -106,6 +106,22 @@ class ApproveMemberTest extends DatabaseTestCase
         $this->assertNotSame('', trim((string) $mails[0]->body));
     }
 
+    public function test_schvaleni_na_radneho_zrusi_tarif_zakaznik_ho_necha(): void
+    {
+        // Řádný člen (90) tarif mít nesmí — jinak FeePolicy dá tarif (320) přednost
+        // před členským poplatkem (100). Čekatel ho může mít z formuláře (výchozí třída).
+        $sc = (int) DB::table('speed_classes')->value('id');
+        $clen = $this->member(MemberType::PENDING_MEMBER, true);
+        $zak  = $this->member(MemberType::PENDING_CUSTOMER, true);
+        DB::table('members')->whereIn('id', [$clen, $zak])->update(['speed_class_id' => $sc]);
+
+        $this->approve($clen)->assertSessionHas('success');
+        $this->approve($zak)->assertSessionHas('success');
+
+        $this->assertNull($this->row($clen)->speed_class_id);
+        $this->assertSame($sc, (int) $this->row($zak)->speed_class_id);
+    }
+
     public function test_cekajici_zakaznik_se_schvali_na_zakaznika(): void
     {
         $email = 'char_' . uniqid() . '@example.test';
