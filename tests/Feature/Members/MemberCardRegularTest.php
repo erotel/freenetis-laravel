@@ -9,6 +9,7 @@ use Tests\DatabaseTestCase;
 
 /**
  * Karta řádného člena (typ 90): bez síťových odkazů a faktur, s převody.
+ * Hlavička: ikona biometrie a přepínač režimu nesdílí id (JS měnil špatnou ikonu).
  */
 class MemberCardRegularTest extends DatabaseTestCase
 {
@@ -64,6 +65,13 @@ class MemberCardRegularTest extends DatabaseTestCase
         foreach (['>Povolené podsítě</a>', '>Zařízení</a>', '>Faktury</a>', '>Převody</a>'] as $link) {
             $this->assertStringContainsString($link, $bar, $link);
         }
+    }
+
+    public function test_prepinac_rezimu_ma_jedinecne_id(): void
+    {
+        $html = $this->card($this->member(90))->getContent();
+        $this->assertSame(1, substr_count($html, 'id="dark-toggle"'));
+        $this->assertStringContainsString('id="webauthn-link"', $html);
     }
 
     /** Lišta tlačítek karty (první .m-actions). */
