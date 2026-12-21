@@ -52,6 +52,10 @@
 @endif
 
 {{-- Akční tlačítka --}}
+@php
+    // Řádný člen (90) nemá připojení — síťové odkazy a faktury jsou u něj zbytečné.
+    $isRegular = (int) $member->type === \App\Helpers\MemberType::REGULAR;
+@endphp
 <div class="m-actions">
     @if($canEdit)
     <a class="m-btn" href="{{ route('members.edit', $member->id) }}">Upravit</a>
@@ -60,24 +64,24 @@
     <a class="m-btn" href="{{ route('accounts.show', $creditAccount->id) }}">Detail účtu</a>
     @endif
     @if($creditAccount && $canViewTransfers)
-    <a class="m-btn" href="{{ route('transfers.by_account', $creditAccount->id) }}">Zobrazit převody</a>
+    <a class="m-btn" href="{{ route('transfers.by_account', $creditAccount->id) }}">Převody</a>
     @endif
     @if($canViewFees)
     <a class="m-btn" href="{{ route('members_fees.by_member', $member->id) }}">Zobrazit tarify</a>
     @endif
-    @if($canViewAllowedSubnets)
+    @if($canViewAllowedSubnets && !$isRegular)
     <a class="m-btn" href="{{ route('allowed_subnets.by_member', $member->id) }}">Povolené podsítě</a>
     @endif
-    @if($mainUser && $canViewDevices)
+    @if($mainUser && $canViewDevices && !$isRegular)
     <a class="m-btn" href="{{ route('devices.by_user', $mainUser->id) }}">Zařízení</a>
     @endif
     @if(($memberContract ?? null) || (int) $member->type !== \App\Helpers\MemberType::REGULAR)
     <a class="m-btn" href="{{ route('contracts.show', $member->id) }}">Smlouva</a>
     @endif
-    @if($canViewConnectionRequests)
+    @if($canViewConnectionRequests && !$isRegular)
     <a class="m-btn" href="{{ route('connection_requests.by_member', $member->id) }}">Žádosti o připojení</a>
     @endif
-    @if($canViewInvoices)
+    @if($canViewInvoices && !$isRegular)
     <a class="m-btn" href="{{ route('invoices.by_member', $member->id) }}">Faktury</a>
     @endif
     @if($mainUser && ($canEditUser || auth()->id() == $mainUser->id))
@@ -544,7 +548,7 @@
         <div class="m-user-actions">
             @if($canViewUser) <a class="m-link" href="{{ route('users.show', $mainUser->id) }}">Zobrazit</a> @endif
             @if($canEditUser) <a class="m-link" href="{{ route('users.edit', $mainUser->id) }}">Upravit</a> @endif
-            @if($canViewDevices) <a class="m-link" href="{{ route('devices.by_user', $mainUser->id) }}">Zařízení</a> @endif
+            @if($canViewDevices && !$isRegular) <a class="m-link" href="{{ route('devices.by_user', $mainUser->id) }}">Zařízení</a> @endif
             @if($canEditUser || auth()->id() == $mainUser->id)
             <a class="m-link" href="{{ route('users.password', $mainUser->id) }}">Změnit heslo</a>
             @endif

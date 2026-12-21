@@ -75,4 +75,29 @@ class TransfersTest extends CatalogTestCase
             $this->as()->get($url)->assertForbidden();
         }
     }
+
+    public function test_clen_vidi_jen_prevody_sveho_uctu_bez_cizich_uctu(): void
+    {
+        // Člen bez práva view_all (acl() povoluje jen adminovi) — karta člena → Převody.
+        $ap       = (int) DB::table('members')->whereNotNull('address_point_id')->value('address_point_id');
+        $memberId = (int) DB::table('members')->insertGetId(['address_point_id' => $ap, 'name' => "Char {$this->tag}", 'type' => 90, 'leaving_date' => '9999-12-31', 'registration' => 1, 'locked' => 0]);
+        $otherId  = (int) DB::table('members')->insertGetId(['address_point_id' => $ap, 'name' => "Cizi {$this->tag}", 'type' => 90, 'leaving_date' => '9999-12-31', 'registration' => 1, 'locked' => 0]);
+        $userId   = (int) DB::table('users')->insertGetId(['member_id' => $memberId, 'login' => 'char_' . $this->tag, 'password' => 'x', 'type' => 1,
+            'application_password' => 'xxxxxxxx', 'settings' => '', 'name' => 'Char', 'surname' => 'Tr', 'comment' => '']);
+        $mine   = (int) DB::table('accounts')->insertGetId(['member_id' => $memberId, 'name' => "Muj {$this->tag}", 'account_attribute_id' => 221100, 'balance' => 0]);
+        $theirs = (int) DB::table('accounts')->insertGetId(['member_id' => $otherId, 'name' => "Cizi ucet {$this->tag}", 'account_attribute_id' => 221100, 'balance' => 0]);
+        $system = $this->account();
+        $this->transfer($system, $mine, 100, '2099-01-01 10:00:00');
+        $this->transfer($theirs, $mine, 5, '2099-01-02 10:00:00');
+
+        $res = $this->as($userId)->get(route('transfers.by_account', $mine))->assertOk()
+            ->assertSee("Char {$this->tag}")                       // systémový protiúčet jménem
+            ->assertDontSee("Cizi ucet {$this->tag}")              // cizí člen ne
+            ->assertSee('Zpět na kartu člena')
+            ->assertDontSee('>Detail<', false);
+        $this->assertCount(2, $this->ids($res));
+
+        $this->as($userId)->get(route('transfers.by_account', $theirs))->assertForbidden();
+        $this->as($userId)->get(route('transfers.by_account', $system))->assertForbidden();
+    }
 }

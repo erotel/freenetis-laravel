@@ -3,8 +3,12 @@
 @section('menu') <x-freenetis-menu /> @endsection
 @section('breadcrumbs')
 <div id="breadcrumbs">
+    @if($ownOnly)
+    <a href="{{ route('members.show', $account->member_id) }}">{{ $account->member?->name }}</a> &raquo;
+    @else
     <a href="{{ route('transfers.index') }}">Převody</a> &raquo;
     <a href="{{ route('accounts.show', $account->id) }}">{{ $account->name }}</a> &raquo;
+    @endif
     Převody účtu
 </div>
 @endsection
@@ -13,7 +17,11 @@
 <div class="m-title-row"><h2>Převody účtu: {{ $account->name }}</h2></div>
 
 <div class="m-actions">
+    @if($ownOnly)
+    <a class="m-btn" href="{{ route('members.show', $account->member_id) }}">&larr; Zpět na kartu člena</a>
+    @else
     <a class="m-btn" href="{{ route('accounts.show', $account->id) }}">&larr; Zpět na účet</a>
+    @endif
 </div>
 
 <div class="m-metrics">
@@ -56,7 +64,7 @@
             <th style="width:90px"><a class="m-link-sm" href="{{ $sortUrl('datetime') }}">Datum{{ $arrow('datetime') }}</a></th>
             <th style="width:120px;text-align:right"><a class="m-link-sm" href="{{ $sortUrl('amount') }}">Částka{{ $arrow('amount') }}</a></th>
             <th>Text</th>
-            <th style="width:60px">Akce</th>
+            @unless($ownOnly)<th style="width:60px">Akce</th>@endunless
         </tr>
     </thead>
     <tbody>
@@ -69,7 +77,9 @@
         <tr>
             <td>{{ $transfer->id }}</td>
             <td>
-                @if($counterpart) <a class="m-link" href="{{ route('accounts.show', $counterpart->id) }}">{{ $counterpart->name }}</a>
+                @if($counterpart && !$ownOnly) <a class="m-link" href="{{ route('accounts.show', $counterpart->id) }}">{{ $counterpart->name }}</a>
+                {{-- člen nevidí cizí účty (jiného člena) — jen systémové / vlastní --}}
+                @elseif($counterpart && (!$counterpart->member_id || (int) $counterpart->member_id === (int) $account->member_id)) {{ $counterpart->name }}
                 @else — @endif
             </td>
             <td style="font-size:14px;color:#888">{{ $transfer->datetime?->format('d.m.Y') }}</td>
@@ -77,10 +87,10 @@
                 {{ ($signed >= 0 ? '+' : '') . number_format($signed, 2, ',', ' ') }} Kč
             </td>
             <td>{{ $transfer->text }}</td>
-            <td><a class="m-link-sm" href="{{ route('transfers.show', $transfer->id) }}">Detail</a></td>
+            @unless($ownOnly)<td><a class="m-link-sm" href="{{ route('transfers.show', $transfer->id) }}">Detail</a></td>@endunless
         </tr>
         @empty
-        <tr><td colspan="6" style="text-align:center;color:#aaa;padding:2rem">Žádné převody.</td></tr>
+        <tr><td colspan="{{ $ownOnly ? 5 : 6 }}" style="text-align:center;color:#aaa;padding:2rem">Žádné převody.</td></tr>
         @endforelse
     </tbody>
 </table>

@@ -49,16 +49,19 @@ class TransferController extends Controller
 
     public function showByAccount(Request $request, int $accountId, AccountRepository $accounts)
     {
-        abort_unless($this->can(), 403);
-
         $account = $accounts->findWithRelationsOrFail($accountId);
+
+        // Člen smí vidět převody svého účtu (karta člena → Převody), jinak view_all.
+        $ownOnly = !$this->can();
+        $myMemberId = (int) auth()->user()?->member_id;
+        abort_unless(!$ownOnly || ($myMemberId > 0 && (int) $account->member_id === $myMemberId), 403);
 
         $sort = in_array($request->sort, ['id', 'datetime', 'amount'], true) ? $request->sort : 'datetime';
         $dir  = $request->dir === 'asc' ? 'asc' : 'desc';
 
         $transfers = $this->transfers->ofAccount($accountId, $sort, $dir, 50);
 
-        return view('transfers.show_by_account', compact('account', 'transfers', 'accountId', 'sort', 'dir'));
+        return view('transfers.show_by_account', compact('account', 'transfers', 'accountId', 'sort', 'dir', 'ownOnly'));
     }
 
     public function show(int $id)
